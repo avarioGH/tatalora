@@ -50,12 +50,21 @@ export class CustomerController {
   @Permissions('crm.customer.create')
   @Post()
   async createCustomer(@Request() req, @Body() data: any) {
-    const role = data.is_supplier || data.type?.toUpperCase() === 'VENDOR' || data.type?.toUpperCase() === 'SUPPLIER'
-      ? 'SUPPLIER'
-      : (Array.isArray(data.roles) && data.roles.length > 0 ? data.roles[0].toUpperCase() : (data.type?.toUpperCase() || 'CUSTOMER'));
+    let roles: string[] = [];
+    if (Array.isArray(data.roles) && data.roles.length > 0) {
+      roles = data.roles.map((r: any) => String(r).toUpperCase());
+    } else if (data.type) {
+      roles = [String(data.type).toUpperCase()];
+    } else if (data.is_supplier) {
+      roles = ['SUPPLIER'];
+    } else {
+      roles = ['CUSTOMER'];
+    }
+
+    const primaryRole = roles[0] || 'CUSTOMER';
     const companyId = req.user.company_id || req.user.companyId;
     const randSuffix = Math.random().toString(36).substring(2, 6).toUpperCase();
-    const prefix = (role === 'VENDOR' || role === 'SUPPLIER') ? 'VEND' : 'CUST';
+    const prefix = (primaryRole === 'VENDOR' || primaryRole === 'SUPPLIER') ? 'VEND' : (primaryRole === 'CUSTOMER' ? 'CUST' : primaryRole.slice(0, 4));
     const code = data.code || (prefix + '-' + Date.now() + '-' + randSuffix);
 
     return this.prisma.customer.create({
@@ -68,7 +77,7 @@ export class CustomerController {
         address: data.address || null,
         tax_id: data.tax_id || data.npwp || null,
         company_name: data.company_name || data.company || null,
-        roles: Array.isArray(data.roles) ? data.roles : [role],
+        roles: roles,
         warehouse_id: data.warehouse_id || undefined,
       },
     });
@@ -81,15 +90,25 @@ export class CustomerController {
     @Param('id') id: string,
     @Body() data: any,
   ) {
+    const updateData: any = {
+      name: data.name,
+      phone: data.phone,
+      email: data.email,
+      address: data.address,
+    };
+    if (data.company_name !== undefined || data.company !== undefined) {
+      updateData.company_name = data.company_name || data.company || null;
+    }
+    if (data.roles !== undefined && Array.isArray(data.roles)) {
+      updateData.roles = data.roles.map((r: any) => String(r).toUpperCase());
+    }
+    if (data.tax_id !== undefined || data.npwp !== undefined) {
+      updateData.tax_id = data.tax_id || data.npwp || null;
+    }
+
     return this.prisma.customer.update({
       where: { id, company_id: req.user.company_id || req.user.companyId },
-      data: {
-        name: data.name,
-        phone: data.phone,
-        email: data.email,
-        address: data.address,
-        ...(data.tax_id !== undefined || data.npwp !== undefined ? { tax_id: data.tax_id || data.npwp || null } : {}),
-      },
+      data: updateData,
     });
   }
 

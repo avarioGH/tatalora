@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState } from "react"
+import React, { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { 
   Card, CardContent, CardHeader, CardTitle 
@@ -15,7 +15,7 @@ import {
   Accordion, AccordionContent, AccordionItem, AccordionTrigger 
 } from "@/components/ui/accordion"
 import { 
-  ArrowLeft, Save, UserCircle, MapPin, Building, FileText, Wallet, Info, Plus, Loader2
+  ArrowLeft, Save, UserCircle, MapPin, Building, FileText, Wallet, Info, Plus, Loader2, Tag
 } from "lucide-react"
 import { api } from "@/lib/api"
 
@@ -24,6 +24,10 @@ export default function CreateContactPage() {
   
   const [submitting, setSubmitting] = useState(false)
   const [activeType, setActiveType] = useState("pelanggan")
+  const [customRoles, setCustomRoles] = useState<string[]>([])
+  const [newRoleInput, setNewRoleInput] = useState("")
+  const [availableGroups, setAvailableGroups] = useState<string[]>([])
+
   const [name, setName] = useState("")
   const [code, setCode] = useState("")
   const [companyName, setCompanyName] = useState("")
@@ -34,10 +38,40 @@ export default function CreateContactPage() {
   const [bankName, setBankName] = useState("")
   const [bankAccount, setBankAccount] = useState("")
 
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("tatalora_contact_groups")
+      if (saved) {
+        const parsed = JSON.parse(saved)
+        if (Array.isArray(parsed)) {
+          setAvailableGroups(parsed)
+        }
+      }
+    } catch {}
+
+    // Check query params if any
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search)
+      const groupParam = sp.get("group")
+      if (groupParam) {
+        const upper = groupParam.toUpperCase()
+        if (upper === "VENDOR" || upper === "SUPPLIER") {
+          setActiveType("vendor")
+        } else if (upper === "PELANGGAN" || upper === "CUSTOMER") {
+          setActiveType("pelanggan")
+        } else {
+          setActiveType("kustom")
+          setCustomRoles([groupParam])
+        }
+      }
+    }
+  }, [])
+
   const getTriggerColor = () => {
     switch (activeType) {
       case "vendor": return "bg-rose-500 text-white border-rose-500"
       case "pelanggan": return "bg-blue-500 text-white border-blue-500"
+      case "kustom": return "bg-emerald-600 text-white border-emerald-600"
       default: return "bg-background text-muted-foreground"
     }
   }
@@ -48,12 +82,21 @@ export default function CreateContactPage() {
 
     setSubmitting(true)
     try {
-      const role = activeType === "vendor" ? "VENDOR" : "CUSTOMER"
+      let rolesPayload: string[] = []
+      if (activeType === "vendor") {
+        rolesPayload = ["VENDOR"]
+      } else if (activeType === "pelanggan") {
+        rolesPayload = ["CUSTOMER"]
+      } else {
+        const combined = customRoles.length > 0 ? customRoles : ["CUSTOMER"]
+        rolesPayload = combined.map(r => r.toUpperCase())
+      }
+
       await api.post("/customers", {
         name: name.trim(),
         code: code.trim() || undefined,
-        type: role,
-        roles: [role],
+        type: rolesPayload[0],
+        roles: rolesPayload,
         company_name: companyName.trim() || undefined,
         phone: phone.trim() || undefined,
         email: email.trim() || undefined,
@@ -110,23 +153,29 @@ export default function CreateContactPage() {
               
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-end">
                 <div className="space-y-2">
-                  <Label className="text-foreground font-semibold">Tipe Kontak <span className="text-rose-500">*</span></Label>
+                  <Label className="text-foreground font-semibold">Tipe / Kategori Kontak <span className="text-rose-500">*</span></Label>
                   <Select value={activeType} onValueChange={(val) => setActiveType(val as string)}>
                     <SelectTrigger className={`border-border font-medium transition-colors ${getTriggerColor()}`}>
                       <SelectValue placeholder="Pilih tipe kontak" />
                     </SelectTrigger>
-                    <SelectContent className="p-0 border-0 overflow-hidden rounded-md shadow-xl bg-card">
+                    <SelectContent className="p-1 border border-border overflow-hidden rounded-md shadow-xl bg-card">
                       <SelectItem 
                         value="pelanggan" 
-                        className="bg-blue-500 text-white font-medium focus:bg-blue-600 focus:text-white rounded-none h-11 border-b border-blue-600/20"
+                        className="font-medium cursor-pointer py-2.5"
                       >
                         Pelanggan (Customer)
                       </SelectItem>
                       <SelectItem 
                         value="vendor" 
-                        className="bg-rose-500 text-white font-medium focus:bg-rose-600 focus:text-white rounded-none h-11"
+                        className="font-medium cursor-pointer py-2.5"
                       >
                         Vendor / Supplier
+                      </SelectItem>
+                      <SelectItem 
+                        value="kustom" 
+                        className="font-medium cursor-pointer py-2.5 text-emerald-600 font-semibold"
+                      >
+                        + Kategori / Grup Lainnya...
                       </SelectItem>
                     </SelectContent>
                   </Select>
@@ -142,6 +191,83 @@ export default function CreateContactPage() {
                   />
                 </div>
               </div>
+
+              {activeType === "kustom" && (
+                <div className="p-4 rounded-xl border border-dashed border-emerald-500/40 bg-emerald-500/5 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <Tag className="w-4 h-4 text-emerald-600" />
+                    <Label className="text-xs font-bold text-foreground">Pilih atau Ketik Nama Kategori / Grup</Label>
+                  </div>
+                  
+                  {/* Tag list */}
+                  <div className="flex flex-wrap gap-1.5 items-center">
+                    {customRoles.map((r, idx) => (
+                      <span key={idx} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 text-white text-xs font-semibold shadow-xs">
+                        {r}
+                        <button
+                          type="button"
+                          onClick={() => setCustomRoles(customRoles.filter((_, i) => i !== idx))}
+                          className="hover:text-rose-200"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className="flex gap-2">
+                    <Input 
+                      placeholder="Ketik kategori (misal: Karyawan, Ekspedisi, Reseller)..."
+                      value={newRoleInput}
+                      onChange={(e) => setNewRoleInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          if (newRoleInput.trim()) {
+                            const val = newRoleInput.trim()
+                            if (!customRoles.includes(val)) setCustomRoles([...customRoles, val])
+                            setNewRoleInput("")
+                          }
+                        }
+                      }}
+                      className="bg-background text-xs"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => {
+                        if (newRoleInput.trim()) {
+                          const val = newRoleInput.trim()
+                          if (!customRoles.includes(val)) setCustomRoles([...customRoles, val])
+                          setNewRoleInput("")
+                        }
+                      }}
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs"
+                    >
+                      Tambah
+                    </Button>
+                  </div>
+
+                  {/* Available Group quick chips */}
+                  {availableGroups.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      <span className="text-[11px] text-muted-foreground font-medium">Grup Terdaftar:</span>
+                      {availableGroups.map((grp) => (
+                        <button
+                          key={grp}
+                          type="button"
+                          onClick={() => {
+                            if (!customRoles.includes(grp)) setCustomRoles([...customRoles, grp])
+                          }}
+                          className="text-[11px] px-2 py-0.5 rounded bg-muted hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-emerald-950/40 text-foreground transition-colors"
+                        >
+                          + {grp}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-2">
