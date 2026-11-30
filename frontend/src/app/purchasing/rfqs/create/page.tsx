@@ -19,6 +19,7 @@ import {
   Plus, Trash2, ArrowLeft, Save, Paperclip, FileText, HelpCircle, FileCheck, ChevronDown
 } from "lucide-react"
 import { api, B2BApi, InventoryAPI } from "@/lib/api"
+import { QuickAddCustomerModal } from "@/components/sales/quick-modals"
 
 export default function CreateRFQPage() {
   const router = useRouter()
@@ -28,6 +29,7 @@ export default function CreateRFQPage() {
   const [suppliers, setSuppliers] = useState<any[]>([])
   const [products, setProducts] = useState<any[]>([])
   const [submitting, setSubmitting] = useState(false)
+  const [supplierModalOpen, setSupplierModalOpen] = useState(false)
 
   const [form, setForm] = useState({
     supplierId: "",
@@ -221,7 +223,16 @@ export default function CreateRFQPage() {
               
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-end">
                 <div className="space-y-2">
-                  <Label className="text-foreground">Supplier / Vendor <span className="text-rose-500">*</span></Label>
+                  <div className="flex items-center justify-between">
+                    <Label className="text-foreground">Supplier / Vendor <span className="text-rose-500">*</span></Label>
+                    <button
+                      type="button"
+                      onClick={() => setSupplierModalOpen(true)}
+                      className="text-xs text-indigo-600 hover:text-indigo-700 font-medium hover:underline flex items-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" /> Tambah Baru
+                    </button>
+                  </div>
                   <Select value={form.supplierId} onValueChange={(val) => setForm({...form, supplierId: val || ""})}>
                     <SelectTrigger className="bg-background border-border font-medium">
                       <SelectValue placeholder="Pilih supplier...">{(v: any) => { const f = suppliers.find((s: any) => s.id === v); return f ? f.name : (v ? "Memuat..." : "Pilih supplier..."); }}</SelectValue>
@@ -506,6 +517,16 @@ export default function CreateRFQPage() {
         </div>
 
       </div>
+
+      <QuickAddCustomerModal
+        open={supplierModalOpen}
+        onOpenChange={setSupplierModalOpen}
+        isSupplier={true}
+        onSuccess={(newSupplier) => {
+          setSuppliers(prev => [newSupplier, ...prev])
+          setForm(prev => ({ ...prev, supplierId: newSupplier.id }))
+        }}
+      />
 
     </div>
   )
