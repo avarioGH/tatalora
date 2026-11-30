@@ -236,7 +236,7 @@ export default function PurchaseOrderDetailPage() {
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center bg-card p-6 rounded-lg border shadow-sm gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <Button variant="ghost" size="icon" onClick={() => router.push('/purchasing/orders')} className="h-8 w-8">
+            <Button variant="ghost" size="icon" onClick={() => router.back()} className="h-8 w-8">
               <ArrowLeft className="w-4 h-4" />
             </Button>
             <h1 className="text-2xl md:text-3xl font-bold tracking-tight text-foreground">{po.order_number}</h1>

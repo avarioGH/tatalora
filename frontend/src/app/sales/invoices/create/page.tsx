@@ -403,7 +403,7 @@ export default function CreateSalesInvoicePage() {
       }
 
       alert("Penagihan Penjualan berhasil dibuat!")
-      router.push("/sales")
+      router.push("/sales?tab=Penagihan")
     } catch (err: any) {
       console.error(err)
       alert("Gagal membuat penagihan: " + (err.response?.data?.message || err.message))
@@ -420,7 +420,7 @@ export default function CreateSalesInvoicePage() {
           <Button 
             variant="ghost" 
             size="icon" 
-            onClick={() => router.push("/sales")}
+            onClick={() => router.back()}
             className="hover:bg-muted"
           >
             <ArrowLeft className="w-5 h-5" />
@@ -898,7 +898,7 @@ export default function CreateSalesInvoicePage() {
             <Button 
               type="button" 
               variant="outline" 
-              onClick={() => router.push("/sales")}
+              onClick={() => router.back()}
               disabled={submitting}
               className="w-full sm:w-auto"
             >

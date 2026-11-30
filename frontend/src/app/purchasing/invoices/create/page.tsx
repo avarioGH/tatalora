@@ -284,7 +284,7 @@ export default function CreatePurchaseInvoicePage() {
 
       await api.post("/finance/invoices", payload)
       alert("Faktur Pembelian berhasil disimpan ke Database!")
-      router.push("/purchasing/invoices")
+      router.push("/purchasing?tab=Penagihan")
     } catch (err: any) {
       console.error(err)
       alert("Gagal menyimpan faktur pembelian: " + (err.response?.data?.message || err.message))

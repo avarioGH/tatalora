@@ -443,7 +443,7 @@ function QuotationForm() {
           <Button 
             variant="ghost" 
             size="icon" 
-            onClick={() => router.push("/sales?tab=Penawaran")}
+            onClick={() => router.back()}
             className="hover:bg-muted"
           >
             <ArrowLeft className="w-5 h-5" />
@@ -936,7 +936,7 @@ function QuotationForm() {
             <Button
               type="button"
               variant="outline"
-              onClick={() => router.push("/sales?tab=Penawaran")}
+              onClick={() => router.back()}
               disabled={submitting}
               className="w-full sm:w-auto"
             >

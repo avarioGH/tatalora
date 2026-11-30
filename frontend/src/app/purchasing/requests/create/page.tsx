@@ -126,7 +126,7 @@ export default function CreatePurchaseRequestPage() {
       }
 
       await api.post('/purchasing/requests', payload)
-      router.push('/purchasing')
+      router.push('/purchasing?tab=Penawaran')
     } catch (err: any) {
       console.error(err)
       alert("Gagal menyimpan Purchase Request: " + (err.response?.data?.message || err.message))
@@ -139,7 +139,7 @@ export default function CreatePurchaseRequestPage() {
     <div className="p-6 md:p-8 space-y-6 max-w-6xl mx-auto pb-24 animate-in fade-in duration-300">
       <div className="flex items-center justify-between border-b border-border/60 pb-4">
         <div className="flex items-center gap-3">
-          <Button variant="ghost" size="icon" onClick={() => router.push("/purchasing")}>
+          <Button variant="ghost" size="icon" onClick={() => router.back()}>
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <div>
@@ -295,7 +295,7 @@ export default function CreatePurchaseRequestPage() {
         </Card>
 
         <div className="flex items-center justify-end gap-3 pt-4 border-t border-border">
-          <Button type="button" variant="outline" onClick={() => router.push("/purchasing")} disabled={submitting}>
+          <Button type="button" variant="outline" onClick={() => router.back()} disabled={submitting}>
             Batalkan
           </Button>
           <Button type="submit" disabled={submitting} className="bg-indigo-600 hover:bg-indigo-700 text-white gap-2">

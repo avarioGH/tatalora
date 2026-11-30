@@ -230,7 +230,7 @@ export default function CreateRFQPage() {
       })
 
       alert(status === "DRAFT" ? "Draf Penawaran Pembelian (RFQ) berhasil disimpan!" : "Penawaran Pembelian (RFQ) berhasil dibuat & dikirim!")
-      router.push("/purchasing")
+      router.push("/purchasing?tab=Penawaran")
     } catch (err: any) {
       console.error(err)
       alert("Gagal menyimpan RFQ: " + (err.response?.data?.message || err.message))
@@ -247,7 +247,7 @@ export default function CreateRFQPage() {
           <Button 
             variant="ghost" 
             size="icon" 
-            onClick={() => router.push("/purchasing")}
+            onClick={() => router.back()}
             className="hover:bg-muted"
           >
             <ArrowLeft className="w-5 h-5" />
@@ -740,7 +740,7 @@ export default function CreateRFQPage() {
             <Button
               type="button"
               variant="outline"
-              onClick={() => router.push("/purchasing")}
+              onClick={() => router.back()}
               disabled={submitting}
               className="w-full sm:w-auto"
             >

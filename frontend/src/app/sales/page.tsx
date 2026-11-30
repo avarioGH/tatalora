@@ -12,7 +12,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow 
 } from "@/components/ui/table"
 import { 
-  Search, ChevronDown, Download, CheckCircle2, X, Eye, Edit, Trash2, MoreHorizontal, Upload, FileSpreadsheet, Loader2, Truck
+  Search, ChevronDown, Download, CheckCircle2, X, Eye, Edit, Trash2, MoreHorizontal, Upload, FileSpreadsheet, Loader2, Truck, Receipt, Undo2
 } from "lucide-react"
 import {
   DropdownMenu,
@@ -112,6 +112,45 @@ export default function UnifiedSalesPage() {
     } catch (err: any) {
       alert("Gagal konfirmasi penawaran: " + (err.response?.data?.message || err.message))
     }
+  }
+
+  const [deliveryLoadingId, setDeliveryLoadingId] = useState<string | null>(null)
+
+  const handleValidateDelivery = async (id: string) => {
+    if (!confirm('Validasi dan terbitkan pengiriman fisik (Surat Jalan)? Stok gudang akan otomatis dipotong sesuai FIFO layer.')) return
+    setDeliveryLoadingId(id)
+    try {
+      await B2BApi.validateDelivery(id)
+      alert('Pengiriman berhasil divalidasi dan stok fisik telah dipotong!')
+      await fetchData()
+    } catch (err: any) {
+      alert('Gagal memvalidasi pengiriman: ' + (err.response?.data?.message || err.message))
+    } finally {
+      setDeliveryLoadingId(null)
+    }
+  }
+
+  const handleCancelDelivery = async (id: string, isPosted: boolean) => {
+    const promptMsg = isPosted 
+      ? 'Batalkan pengiriman yang sudah tervalidasi? Sistem akan mengembalikan layer stok FIFO dan membalik jurnal HPP (COGS).'
+      : 'Batalkan draf surat jalan ini?'
+    if (!confirm(promptMsg)) return
+    setDeliveryLoadingId(id)
+    try {
+      await B2BApi.cancelDelivery(id)
+      alert('Pengiriman berhasil dibatalkan!')
+      await fetchData()
+    } catch (err: any) {
+      alert('Gagal membatalkan pengiriman: ' + (err.response?.data?.message || err.message))
+    } finally {
+      setDeliveryLoadingId(null)
+    }
+  }
+
+  const handleCreateInvoiceFromDelivery = (item: any) => {
+    const soId = item.sales_order_id || item.sales_order?.id || ''
+    const url = `/sales/invoices/create?delivery_id=${item.id}${soId ? `&so_id=${soId}` : ''}`
+    router.push(url)
   }
 
   useEffect(() => {
@@ -546,38 +585,110 @@ export default function UnifiedSalesPage() {
     }
     
     if (activeTab === "Pengiriman") {
-      const filtered = deliveries.filter(d => d.delivery_number?.toLowerCase().includes(searchTerm.toLowerCase()))
+      const filtered = deliveries.filter(d => 
+        (d.delivery_number && d.delivery_number.toLowerCase().includes(searchTerm.toLowerCase())) ||
+        (d.sales_order?.customer?.name && d.sales_order.customer.name.toLowerCase().includes(searchTerm.toLowerCase())) ||
+        (d.customer?.name && d.customer.name.toLowerCase().includes(searchTerm.toLowerCase()))
+      )
       return (
         <Table>
           <TableHeader>
             <TableRow>
               <TableHead className="w-[50px]"><input type="checkbox" className="rounded border-gray-300" /></TableHead>
               <TableHead>Tanggal</TableHead>
-              <TableHead>No. Pengiriman</TableHead>
-              <TableHead>No. Pesanan</TableHead>
-              <TableHead>Supir</TableHead>
-              <TableHead>Plat</TableHead>
+              <TableHead>No. Surat Jalan</TableHead>
+              <TableHead>Pelanggan</TableHead>
+              <TableHead>No. Pesanan (SO)</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead></TableHead>
+              <TableHead className="text-right pr-6">Aksi</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {filtered.length === 0 ? (
-              <TableRow><TableCell colSpan={8} className="text-center py-8 text-muted-foreground">Tidak ada pengiriman</TableCell></TableRow>
-            ) : filtered.map(d => (
-              <TableRow key={d.id}>
-                <TableCell><input type="checkbox" className="rounded border-gray-300" /></TableCell>
-                <TableCell>{new Date(d.delivery_date).toLocaleDateString('id-ID')}</TableCell>
-                <TableCell className="text-indigo-600 font-medium">{d.delivery_number}</TableCell>
-                <TableCell className="text-muted-foreground">{d.sales_order?.order_number || '-'}</TableCell>
-                <TableCell>{d.driver_name || '-'}</TableCell>
-                <TableCell>{d.vehicle_plate || '-'}</TableCell>
-                <TableCell><Badge variant="outline">{({ DELIVERED: 'Terkirim Penuh', COMPLETED: 'Terkirim Penuh', IN_TRANSIT: 'Dalam Perjalanan', PENDING: 'Menunggu Pengiriman', DRAFT: 'Draf' } as any)[d.status] || d.status}</Badge></TableCell>
-                <TableCell className="text-right">
-                  <Button variant="outline" size="sm" className="h-8">Tindakan <ChevronDown className="w-3 h-3 ml-1" /></Button>
-                </TableCell>
-              </TableRow>
-            ))}
+              <TableRow><TableCell colSpan={7} className="text-center py-8 text-muted-foreground">Tidak ada dokumen surat jalan / pengiriman</TableCell></TableRow>
+            ) : filtered.map(item => {
+              const isWaiting = item.status === 'WAITING' || item.status === 'READY' || item.status === 'DRAFT'
+              const isDone = item.status === 'DONE' || item.status === 'DELIVERED'
+              const isCancelled = item.status === 'CANCELLED'
+              return (
+                <TableRow key={item.id} className="hover:bg-muted/30 transition-colors">
+                  <TableCell><input type="checkbox" className="rounded border-gray-300" /></TableCell>
+                  <TableCell>{item.delivery_date ? new Date(item.delivery_date).toLocaleDateString('id-ID') : '-'}</TableCell>
+                  <TableCell className="font-semibold text-indigo-600">{item.delivery_number || item.id.slice(0, 8)}</TableCell>
+                  <TableCell className="font-medium text-foreground">{item.sales_order?.customer?.name || item.customer?.name || 'Pelanggan Umum'}</TableCell>
+                  <TableCell className="text-muted-foreground font-mono text-xs">{item.sales_order?.order_number || item.order?.order_number || '-'}</TableCell>
+                  <TableCell>
+                    {isDone ? (
+                      <Badge className="bg-emerald-500/10 text-emerald-700 border-0 font-medium px-2.5 py-0.5">DONE</Badge>
+                    ) : isWaiting ? (
+                      <Badge className="bg-amber-500/10 text-amber-700 border-0 font-medium px-2.5 py-0.5">{item.status || 'DRAFT'}</Badge>
+                    ) : (
+                      <Badge variant="outline">{item.status}</Badge>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-right pr-6">
+                    <div className="flex items-center justify-end gap-1.5">
+                      {isWaiting && (
+                        <>
+                          <Button 
+                            size="sm" 
+                            disabled={deliveryLoadingId === item.id}
+                            onClick={() => handleValidateDelivery(item.id)}
+                            className="h-8 bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-2.5 font-medium shadow-sm"
+                          >
+                            {deliveryLoadingId === item.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />
+                            ) : (
+                              <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
+                            )}
+                            Validasi
+                          </Button>
+                          <Button 
+                            size="sm" 
+                            variant="ghost" 
+                            disabled={deliveryLoadingId === item.id}
+                            onClick={() => handleCancelDelivery(item.id, false)}
+                            className="h-8 text-rose-600 hover:text-rose-700 hover:bg-rose-50 text-xs px-2"
+                          >
+                            Batalkan
+                          </Button>
+                        </>
+                      )}
+                      {isDone && (
+                        <>
+                          <Button 
+                            size="sm" 
+                            onClick={() => handleCreateInvoiceFromDelivery(item)}
+                            className="h-8 bg-primary hover:bg-primary/90 text-primary-foreground text-xs px-3 font-medium shadow-sm flex items-center gap-1.5"
+                          >
+                            <Receipt className="w-3.5 h-3.5" />
+                            Buat Penagihan
+                          </Button>
+                          <Button 
+                            size="sm" 
+                            variant="outline" 
+                            disabled={deliveryLoadingId === item.id}
+                            onClick={() => handleCancelDelivery(item.id, true)}
+                            className="h-8 text-amber-700 border-amber-300 hover:bg-amber-50 text-xs px-2"
+                            title="Retur atau batalkan pengiriman fisik"
+                          >
+                            {deliveryLoadingId === item.id ? (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />
+                            ) : (
+                              <Undo2 className="w-3.5 h-3.5 mr-1" />
+                            )}
+                            Retur
+                          </Button>
+                        </>
+                      )}
+                      {isCancelled && (
+                        <span className="text-xs text-muted-foreground italic">Dibatalkan</span>
+                      )}
+                    </div>
+                  </TableCell>
+                </TableRow>
+              )
+            })}
           </TableBody>
         </Table>
       )

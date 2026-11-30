@@ -86,7 +86,7 @@ export default function SalesInvoiceDetailPage() {
     return (
       <div className="p-8 text-center space-y-4">
         <p className="text-muted-foreground">Faktur tidak ditemukan atau Anda tidak memiliki akses.</p>
-        <Button variant="outline" onClick={() => router.push("/sales/invoices")}>Kembali ke Daftar</Button>
+        <Button variant="outline" onClick={() => router.back()}>Kembali ke Daftar</Button>
       </div>
     )
   }
@@ -104,7 +104,7 @@ export default function SalesInvoiceDetailPage() {
       {/* Top Navigation & Action Buttons */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div className="flex items-center gap-3">
-          <Button variant="outline" size="icon" onClick={() => router.push("/sales/invoices")}>
+          <Button variant="outline" size="icon" onClick={() => router.back()}>
             <ArrowLeft className="w-4 h-4" />
           </Button>
           <div>

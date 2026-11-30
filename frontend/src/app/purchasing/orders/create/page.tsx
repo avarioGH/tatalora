@@ -187,7 +187,7 @@ export default function CreateOrderPage() {
       if (poId) {
         router.push(`/purchasing/orders/${poId}`)
       } else {
-        router.push("/purchasing/orders")
+        router.push("/purchasing?tab=Pesanan")
       }
     } catch (err: any) {
       console.error(err)
@@ -206,7 +206,7 @@ export default function CreateOrderPage() {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-border">
         <div className="flex items-center space-x-3">
-          <Button variant="ghost" size="icon" onClick={() => router.push("/purchasing/orders")}>
+          <Button variant="ghost" size="icon" onClick={() => router.back()}>
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <div>
@@ -218,7 +218,7 @@ export default function CreateOrderPage() {
         </div>
 
         <div className="flex items-center gap-3">
-          <Button variant="outline" onClick={() => router.push("/purchasing/orders")}>
+          <Button variant="outline" onClick={() => router.back()}>
             Batal
           </Button>
           <Button 

@@ -346,7 +346,7 @@ export default function CreateSalesOrderPage() {
           <Button 
             variant="ghost" 
             size="icon" 
-            onClick={() => router.push("/sales?tab=Pesanan")}
+            onClick={() => router.back()}
             className="hover:bg-muted"
           >
             <ArrowLeft className="w-5 h-5" />
@@ -827,7 +827,7 @@ export default function CreateSalesOrderPage() {
             <Button 
               type="button" 
               variant="outline" 
-              onClick={() => router.push("/sales?tab=Pesanan")}
+              onClick={() => router.back()}
               disabled={submitting}
               className="w-full sm:w-auto"
             >

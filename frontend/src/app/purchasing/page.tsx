@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/table"
 import { 
   Search, ChevronDown, Download, CheckCircle2, Eye, Edit, Trash2, MoreHorizontal, Plus, Loader2, Upload, FileSpreadsheet,
-  FileText, ShoppingCart, Truck
+  FileText, ShoppingCart, Truck, Receipt
 } from "lucide-react"
 import {
   DropdownMenu,
@@ -33,6 +33,26 @@ import { downloadCSV, parseCSV } from "@/lib/csv-helper"
 
 export default function PurchasesMainPage() {
   const router = useRouter()
+  const [activeWorkflowTab, setActiveWorkflowTab] = useState(() => {
+    if (typeof window !== "undefined") {
+      const t = new URLSearchParams(window.location.search).get("tab")
+      if (t && ["Penagihan", "Penerimaan", "Pesanan", "Penawaran"].includes(t)) return t
+    }
+    return "Penagihan"
+  })
+
+  useEffect(() => {
+    const handleUrlTab = () => {
+      const t = new URLSearchParams(window.location.search).get("tab")
+      if (t && ["Penagihan", "Penerimaan", "Pesanan", "Penawaran"].includes(t)) {
+        setActiveWorkflowTab(t)
+      }
+    }
+    handleUrlTab()
+    window.addEventListener("popstate", handleUrlTab)
+    return () => window.removeEventListener("popstate", handleUrlTab)
+  }, [])
+
   const [activeTab, setActiveTab] = useState("Semua")
   const [searchTerm, setSearchTerm] = useState("")
   const [selectedStatus, setSelectedStatus] = useState("Semua")
@@ -379,28 +399,65 @@ export default function PurchasesMainPage() {
       {/* Workflow Navigation Tabs (PUR-09) */}
       <div className="flex flex-wrap items-center gap-2 border-b pb-3 mb-2 text-sm">
         <span className="font-semibold text-xs uppercase tracking-wider text-muted-foreground mr-2">Alur Pengadaan:</span>
-        <Link href="/purchasing/requests/create">
-          <Button variant="outline" size="sm" className="h-8 text-xs gap-1.5 hover:border-cyan-500 hover:text-cyan-600">
-            <FileText className="w-3.5 h-3.5" /> Permintaan (PR)
-          </Button>
-        </Link>
-        <Link href="/purchasing/rfqs/create">
-          <Button variant="outline" size="sm" className="h-8 text-xs gap-1.5 hover:border-cyan-500 hover:text-cyan-600">
-            <FileText className="w-3.5 h-3.5" /> Penawaran (RFQ)
-          </Button>
-        </Link>
-        <Link href="/purchasing/orders">
-          <Button variant="outline" size="sm" className="h-8 text-xs gap-1.5 hover:border-cyan-500 hover:text-cyan-600">
-            <ShoppingCart className="w-3.5 h-3.5" /> Pesanan (PO)
-          </Button>
-        </Link>
-        <Link href="/purchasing/receipts">
-          <Button variant="outline" size="sm" className="h-8 text-xs gap-1.5 hover:border-cyan-500 hover:text-cyan-600">
-            <Truck className="w-3.5 h-3.5" /> Penerimaan (GRN)
-          </Button>
-        </Link>
-        <Button variant="secondary" size="sm" className="h-8 text-xs font-semibold bg-cyan-100 text-cyan-800 dark:bg-cyan-900/40 dark:text-cyan-200 border border-cyan-300">
-          Faktur Tagihan (Bills)
+        <Button 
+          variant={activeWorkflowTab === "Penawaran" ? "secondary" : "outline"} 
+          size="sm" 
+          onClick={() => {
+            setActiveWorkflowTab("Penawaran")
+            if (typeof window !== "undefined") {
+              const url = new URL(window.location.href)
+              url.searchParams.set("tab", "Penawaran")
+              window.history.replaceState({}, "", url.toString())
+            }
+          }}
+          className={`h-8 text-xs gap-1.5 ${activeWorkflowTab === "Penawaran" ? "bg-cyan-100 text-cyan-800 dark:bg-cyan-900/40 dark:text-cyan-200 border border-cyan-300 font-semibold" : "hover:border-cyan-500 hover:text-cyan-600"}`}
+        >
+          <FileText className="w-3.5 h-3.5" /> Penawaran (RFQ)
+        </Button>
+        <Button 
+          variant={activeWorkflowTab === "Pesanan" ? "secondary" : "outline"} 
+          size="sm" 
+          onClick={() => {
+            setActiveWorkflowTab("Pesanan")
+            if (typeof window !== "undefined") {
+              const url = new URL(window.location.href)
+              url.searchParams.set("tab", "Pesanan")
+              window.history.replaceState({}, "", url.toString())
+            }
+          }}
+          className={`h-8 text-xs gap-1.5 ${activeWorkflowTab === "Pesanan" ? "bg-cyan-100 text-cyan-800 dark:bg-cyan-900/40 dark:text-cyan-200 border border-cyan-300 font-semibold" : "hover:border-cyan-500 hover:text-cyan-600"}`}
+        >
+          <ShoppingCart className="w-3.5 h-3.5" /> Pesanan (PO)
+        </Button>
+        <Button 
+          variant={activeWorkflowTab === "Penerimaan" ? "secondary" : "outline"} 
+          size="sm" 
+          onClick={() => {
+            setActiveWorkflowTab("Penerimaan")
+            if (typeof window !== "undefined") {
+              const url = new URL(window.location.href)
+              url.searchParams.set("tab", "Penerimaan")
+              window.history.replaceState({}, "", url.toString())
+            }
+          }}
+          className={`h-8 text-xs gap-1.5 ${activeWorkflowTab === "Penerimaan" ? "bg-cyan-100 text-cyan-800 dark:bg-cyan-900/40 dark:text-cyan-200 border border-cyan-300 font-semibold" : "hover:border-cyan-500 hover:text-cyan-600"}`}
+        >
+          <Truck className="w-3.5 h-3.5" /> Penerimaan (GRN)
+        </Button>
+        <Button 
+          variant={activeWorkflowTab === "Penagihan" ? "secondary" : "outline"} 
+          size="sm" 
+          onClick={() => {
+            setActiveWorkflowTab("Penagihan")
+            if (typeof window !== "undefined") {
+              const url = new URL(window.location.href)
+              url.searchParams.set("tab", "Penagihan")
+              window.history.replaceState({}, "", url.toString())
+            }
+          }}
+          className={`h-8 text-xs gap-1.5 ${activeWorkflowTab === "Penagihan" ? "bg-cyan-100 text-cyan-800 dark:bg-cyan-900/40 dark:text-cyan-200 border border-cyan-300 font-semibold" : "hover:border-cyan-500 hover:text-cyan-600"}`}
+        >
+          <Receipt className="w-3.5 h-3.5" /> Faktur Tagihan (Bills)
         </Button>
       </div>
 
@@ -520,6 +577,145 @@ export default function PurchasesMainPage() {
             <div className="p-12 text-center text-muted-foreground flex items-center justify-center gap-2">
               <Loader2 className="w-5 h-5 animate-spin" /> Memuat data pembelian dari database...
             </div>
+          ) : activeWorkflowTab === "Pesanan" ? (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-[40px] pl-4"><input type="checkbox" className="rounded border-border" /></TableHead>
+                  <TableHead>Tanggal</TableHead>
+                  <TableHead>No. PO</TableHead>
+                  <TableHead>Supplier / Vendor</TableHead>
+                  <TableHead>Status PO</TableHead>
+                  <TableHead className="text-right">Total</TableHead>
+                  <TableHead className="w-[100px] text-right pr-4">Tindakan</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {orders.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={7} className="text-center py-16 text-muted-foreground">
+                      <p className="text-base font-medium">Belum ada pesanan pembelian (PO).</p>
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  orders.filter(o => 
+                    (o.order_number && o.order_number.toLowerCase().includes(searchTerm.toLowerCase())) ||
+                    (o.supplier?.name && o.supplier.name.toLowerCase().includes(searchTerm.toLowerCase())) ||
+                    (o.vendor?.name && o.vendor.name.toLowerCase().includes(searchTerm.toLowerCase()))
+                  ).map(po => (
+                    <TableRow key={po.id} className="hover:bg-muted/40 transition-colors">
+                      <TableCell className="pl-4"><input type="checkbox" className="rounded border-border" /></TableCell>
+                      <TableCell>{po.order_date ? new Date(po.order_date).toLocaleDateString('id-ID') : '-'}</TableCell>
+                      <TableCell className="text-blue-600 font-semibold cursor-pointer hover:underline" onClick={() => router.push(`/purchasing/orders/${po.id}`)}>
+                        {po.order_number}
+                      </TableCell>
+                      <TableCell className="font-medium text-foreground">
+                        {po.supplier?.name || po.vendor?.name || 'Vendor Umum'}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="outline" className={po.status === 'COMPLETED' ? 'bg-emerald-50 text-emerald-600' : 'bg-blue-50 text-blue-600'}>
+                          {po.status || 'DRAFT'}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right font-bold">
+                        {formatIDR(po.total_amount || 0)}
+                      </TableCell>
+                      <TableCell className="text-right pr-4">
+                        <Button variant="outline" size="sm" onClick={() => router.push(`/purchasing/orders/${po.id}`)} className="h-8 text-xs">
+                          Lihat PO
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          ) : activeWorkflowTab === "Penawaran" ? (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-[40px] pl-4"><input type="checkbox" className="rounded border-border" /></TableHead>
+                  <TableHead>Tanggal</TableHead>
+                  <TableHead>No. Permintaan / RFQ</TableHead>
+                  <TableHead>Alasan / Kebutuhan</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="w-[100px] text-right pr-4">Tindakan</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rfqs.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={6} className="text-center py-16 text-muted-foreground">
+                      <p className="text-base font-medium">Belum ada penawaran atau permintaan pembelian.</p>
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  rfqs.filter(r => 
+                    (r.request_number && r.request_number.toLowerCase().includes(searchTerm.toLowerCase())) ||
+                    (r.reason && r.reason.toLowerCase().includes(searchTerm.toLowerCase()))
+                  ).map(rfq => (
+                    <TableRow key={rfq.id} className="hover:bg-muted/40 transition-colors">
+                      <TableCell className="pl-4"><input type="checkbox" className="rounded border-border" /></TableCell>
+                      <TableCell>{rfq.request_date ? new Date(rfq.request_date).toLocaleDateString('id-ID') : '-'}</TableCell>
+                      <TableCell className="text-blue-600 font-semibold">
+                        {rfq.request_number || 'RFQ'}
+                      </TableCell>
+                      <TableCell className="font-medium text-foreground">
+                        {rfq.reason || 'Kebutuhan Operasional'}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant="outline" className={rfq.status === 'APPROVED' ? 'bg-emerald-50 text-emerald-600' : 'bg-amber-50 text-amber-600'}>
+                          {rfq.status || 'SUBMITTED'}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-right pr-4">
+                        <Button variant="outline" size="sm" onClick={() => router.push(`/purchasing/rfqs/create`)} className="h-8 text-xs">
+                          Detail
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          ) : activeWorkflowTab === "Penerimaan" ? (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="w-[40px] pl-4"><input type="checkbox" className="rounded border-border" /></TableHead>
+                  <TableHead>Tanggal Terima</TableHead>
+                  <TableHead>No. GRN / Penerimaan</TableHead>
+                  <TableHead>No. PO</TableHead>
+                  <TableHead>Status</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {receipts.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={5} className="text-center py-16 text-muted-foreground">
+                      <p className="text-base font-medium">Belum ada dokumen penerimaan barang (GRN).</p>
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  receipts.filter(rc => 
+                    (rc.receipt_number && rc.receipt_number.toLowerCase().includes(searchTerm.toLowerCase())) ||
+                    (rc.po_number && rc.po_number.toLowerCase().includes(searchTerm.toLowerCase()))
+                  ).map(rc => (
+                    <TableRow key={rc.id} className="hover:bg-muted/40 transition-colors">
+                      <TableCell className="pl-4"><input type="checkbox" className="rounded border-border" /></TableCell>
+                      <TableCell>{rc.received_at ? new Date(rc.received_at).toLocaleDateString('id-ID') : '-'}</TableCell>
+                      <TableCell className="text-teal-600 font-semibold">{rc.receipt_number || 'GRN'}</TableCell>
+                      <TableCell className="font-medium text-foreground">{rc.po_number || rc.purchase_order?.order_number || '-'}</TableCell>
+                      <TableCell>
+                        <Badge variant="outline" className="bg-emerald-50 text-emerald-600">
+                          {rc.status || 'COMPLETED'}
+                        </Badge>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
           ) : (
             <Table>
               <TableHeader>

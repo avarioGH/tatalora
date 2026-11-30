@@ -144,7 +144,7 @@ export default function CreateDeliveryPage() {
         containerNumber
       })
       alert('Surat Jalan (DO) berhasil dibuat! Stok gudang otomatis diperbarui.')
-      router.push('/sales/deliveries')
+      router.push('/sales?tab=Pengiriman')
     } catch (err: any) {
       alert('Gagal: ' + ((err.response?.data?.error?.message || err.response?.data?.message) || err.message))
     } finally {
@@ -155,7 +155,7 @@ export default function CreateDeliveryPage() {
   return (
     <div className="p-6 space-y-6 max-w-5xl mx-auto">
       <div className="flex items-center space-x-4">
-        <Button variant="ghost" size="icon" onClick={() => router.push("/sales/deliveries")}>
+        <Button variant="ghost" size="icon" onClick={() => router.back()}>
           <ArrowLeft className="w-4 h-4" />
         </Button>
         <div>
