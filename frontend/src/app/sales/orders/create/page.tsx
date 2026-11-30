@@ -385,7 +385,7 @@ export default function CreateSalesOrderPage() {
                   onClick={() => setCustModalOpen(true)}
                   className="text-xs font-semibold text-indigo-600 hover:text-indigo-700 flex items-center gap-1 cursor-pointer"
                 >
-                  <Plus className="w-3.5 h-3.5" /> + Pelanggan Baru
+                  <Plus className="w-3.5 h-3.5" /> Pelanggan Baru
                 </button>
               </div>
               <Select value={customerId} onValueChange={handleCustomerChange}>
