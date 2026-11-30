@@ -13,7 +13,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow 
 } from "@/components/ui/table"
 import { 
-  Search, Filter, Download, Plus, Truck, FileText, ChevronDown, Calendar, FolderOpen, Loader2
+  Search, Filter, Download, Plus, Truck, FileText, ChevronDown, Calendar, FolderOpen, Loader2, Receipt, Undo2, CheckCircle2, MoreHorizontal
 } from "lucide-react"
 import { B2BApi } from "@/lib/api"
 
@@ -23,6 +23,7 @@ export default function DeliveriesPage() {
   const [search, setSearch] = useState("")
   const [deliveries, setDeliveries] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
+  const [actionLoadingId, setActionLoadingId] = useState<string | null>(null)
 
   const tabs = ["Semua", "DRAFT", "READY", "DONE", "WAITING", "CANCELLED"]
 
@@ -45,12 +46,15 @@ export default function DeliveriesPage() {
 
   const handleValidate = async (id: string) => {
     if (!confirm('Validasi dan terbitkan pengiriman fisik (Surat Jalan)? Stok gudang akan otomatis dipotong sesuai FIFO layer.')) return
+    setActionLoadingId(id)
     try {
       await B2BApi.validateDelivery(id)
       alert('Pengiriman berhasil divalidasi dan stok fisik telah dipotong!')
-      fetchDeliveries()
+      await fetchDeliveries()
     } catch (err: any) {
       alert('Gagal memvalidasi pengiriman: ' + (err.response?.data?.message || err.message))
+    } finally {
+      setActionLoadingId(null)
     }
   }
 
@@ -59,13 +63,22 @@ export default function DeliveriesPage() {
       ? 'Batalkan pengiriman yang sudah tervalidasi? Sistem akan mengembalikan layer stok FIFO dan membalik jurnal HPP (COGS).'
       : 'Batalkan draf surat jalan ini?'
     if (!confirm(promptMsg)) return
+    setActionLoadingId(id)
     try {
       await B2BApi.cancelDelivery(id)
       alert('Pengiriman berhasil dibatalkan!')
-      fetchDeliveries()
+      await fetchDeliveries()
     } catch (err: any) {
       alert('Gagal membatalkan pengiriman: ' + (err.response?.data?.message || err.message))
+    } finally {
+      setActionLoadingId(null)
     }
+  }
+
+  const handleCreateInvoice = (item: any) => {
+    const soId = item.sales_order_id || item.sales_order?.id || ''
+    const url = `/sales/invoices/create?delivery_id=${item.id}${soId ? `&so_id=${soId}` : ''}`
+    router.push(url)
   }
 
   const getStatusBadge = (status: string) => {
@@ -192,39 +205,65 @@ export default function DeliveriesPage() {
                           <TableCell className="text-center">
                             {getStatusBadge(item.status)}
                           </TableCell>
-                          <TableCell className="text-right pr-6 space-x-2">
-                            {isWaiting && (
-                              <>
-                                <Button 
-                                  size="sm" 
-                                  onClick={() => handleValidate(item.id)}
-                                  className="h-8 bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-2.5"
-                                >
-                                  Validasi & Terbitkan
-                                </Button>
-                                <Button 
-                                  size="sm" 
-                                  variant="ghost" 
-                                  onClick={() => handleCancel(item.id, false)}
-                                  className="h-8 text-rose-600 hover:text-rose-700 hover:bg-rose-50 text-xs px-2"
-                                >
-                                  Batalkan
-                                </Button>
-                              </>
-                            )}
-                            {isDone && (
-                              <Button 
-                                size="sm" 
-                                variant="outline" 
-                                onClick={() => handleCancel(item.id, true)}
-                                className="h-8 text-amber-700 border-amber-300 hover:bg-amber-50 text-xs px-2"
-                              >
-                                Retur / Reverse
-                              </Button>
-                            )}
-                            {isCancelled && (
-                              <span className="text-xs text-muted-foreground italic">Dibatalkan</span>
-                            )}
+                          <TableCell className="text-right pr-6">
+                            <div className="flex items-center justify-end gap-1.5">
+                              {isWaiting && (
+                                <>
+                                  <Button 
+                                    size="sm" 
+                                    disabled={actionLoadingId === item.id}
+                                    onClick={() => handleValidate(item.id)}
+                                    className="h-8 bg-emerald-600 hover:bg-emerald-700 text-white text-xs px-2.5 font-medium shadow-sm"
+                                  >
+                                    {actionLoadingId === item.id ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />
+                                    ) : (
+                                      <CheckCircle2 className="w-3.5 h-3.5 mr-1" />
+                                    )}
+                                    Validasi
+                                  </Button>
+                                  <Button 
+                                    size="sm" 
+                                    variant="ghost" 
+                                    disabled={actionLoadingId === item.id}
+                                    onClick={() => handleCancel(item.id, false)}
+                                    className="h-8 text-rose-600 hover:text-rose-700 hover:bg-rose-50 text-xs px-2"
+                                  >
+                                    Batalkan
+                                  </Button>
+                                </>
+                              )}
+                              {isDone && (
+                                <>
+                                  <Button 
+                                    size="sm" 
+                                    onClick={() => handleCreateInvoice(item)}
+                                    className="h-8 bg-primary hover:bg-primary/90 text-primary-foreground text-xs px-3 font-medium shadow-sm flex items-center gap-1.5"
+                                  >
+                                    <Receipt className="w-3.5 h-3.5" />
+                                    Buat Penagihan
+                                  </Button>
+                                  <Button 
+                                    size="sm" 
+                                    variant="outline" 
+                                    disabled={actionLoadingId === item.id}
+                                    onClick={() => handleCancel(item.id, true)}
+                                    className="h-8 text-amber-700 border-amber-300 hover:bg-amber-50 text-xs px-2"
+                                    title="Retur atau batalkan pengiriman fisik"
+                                  >
+                                    {actionLoadingId === item.id ? (
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />
+                                    ) : (
+                                      <Undo2 className="w-3.5 h-3.5 mr-1" />
+                                    )}
+                                    Retur
+                                  </Button>
+                                </>
+                              )}
+                              {isCancelled && (
+                                <span className="text-xs text-muted-foreground italic">Dibatalkan</span>
+                              )}
+                            </div>
                           </TableCell>
                         </TableRow>
                       )

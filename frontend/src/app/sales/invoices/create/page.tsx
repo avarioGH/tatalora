@@ -24,6 +24,7 @@ export default function CreateSalesInvoicePage() {
   const searchParams = useSearchParams()
   const quotation_id = searchParams.get("quotation_id")
   const so_id = searchParams.get("so_id")
+  const delivery_id = searchParams.get("delivery_id")
 
   // Master Data
   const [customers, setCustomers] = useState<any[]>([])
@@ -101,7 +102,7 @@ export default function CreateSalesInvoicePage() {
     fetchMaster()
   }, [])
 
-  // Auto-fill from Quotation or Sales Order
+  // Auto-fill from Quotation, Sales Order, or Delivery
   useEffect(() => {
     if (quotation_id) {
       B2BApi.getQuotation(quotation_id).then((q: any) => {
@@ -111,6 +112,44 @@ export default function CreateSalesInvoicePage() {
             setItems(
               q.items.map((it: any, idx: number) => ({
                 id: `q-item-${idx}`,
+                product_id: it.product_id,
+                description: it.description || "",
+                qty: it.qty || 1,
+                unit: it.unit || "Pcs",
+                price: it.unit_price || 0,
+                discount_percent: 0,
+                tax_percent: 0,
+                total: (it.qty || 1) * (it.unit_price || 0)
+              }))
+            )
+          }
+        }
+      }).catch(console.error)
+    } else if (delivery_id) {
+      B2BApi.getDelivery(delivery_id).then((d: any) => {
+        if (d) {
+          const custId = d.sales_order?.customer_id || d.sales_order?.customer?.id || d.customer_id || ""
+          if (custId) setCustomerId(custId)
+          const refNumber = d.delivery_number ? `Surat Jalan: ${d.delivery_number}${d.sales_order?.order_number ? ` (SO: ${d.sales_order.order_number})` : ''}` : (d.sales_order?.order_number || "")
+          setClientRef(refNumber)
+          if (d.items && d.items.length > 0) {
+            setItems(
+              d.items.map((it: any, idx: number) => ({
+                id: `do-item-${idx}`,
+                product_id: it.product_id,
+                description: it.product?.name || it.description || "",
+                qty: it.qty || 1,
+                unit: it.product?.unit?.name || it.product?.unit || it.unit || "Pcs",
+                price: it.unit_price || it.product?.sale_price || it.product?.price || 0,
+                discount_percent: 0,
+                tax_percent: 0,
+                total: (it.qty || 1) * (it.unit_price || it.product?.sale_price || it.product?.price || 0)
+              }))
+            )
+          } else if (d.sales_order?.items && d.sales_order.items.length > 0) {
+            setItems(
+              d.sales_order.items.map((it: any, idx: number) => ({
+                id: `so-item-${idx}`,
                 product_id: it.product_id,
                 description: it.description || "",
                 qty: it.qty || 1,
@@ -147,7 +186,7 @@ export default function CreateSalesInvoicePage() {
         }
       }).catch(console.error)
     }
-  }, [quotation_id, so_id])
+  }, [quotation_id, so_id, delivery_id])
 
   // When customer changes, populate email & address
   const handleCustomerChange = (cId: string | null) => {
