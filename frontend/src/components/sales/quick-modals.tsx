@@ -22,6 +22,7 @@ export function QuickAddCustomerModal({
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [address, setAddress] = useState('');
+  const [npwp, setNpwp] = useState('');
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -35,6 +36,7 @@ export function QuickAddCustomerModal({
         phone,
         email,
         address,
+        tax_id: npwp.trim() || undefined,
         is_supplier: isSupplier,
         is_customer: !isSupplier
       });
@@ -45,6 +47,7 @@ export function QuickAddCustomerModal({
       setPhone('');
       setEmail('');
       setAddress('');
+      setNpwp('');
     } catch (err: any) {
       console.error(err);
       alert('Gagal menambah data: ' + (err.response?.data?.message || err.message));
@@ -95,9 +98,21 @@ export function QuickAddCustomerModal({
               </div>
             </div>
             <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-semibold">NPWP</Label>
+                <span className="text-[10px] text-muted-foreground font-normal">Opsional</span>
+              </div>
+              <Input 
+                placeholder="Contoh: 01.234.567.8-901.000 (16 digit)"
+                value={npwp}
+                onChange={(e) => setNpwp(e.target.value)}
+                className="bg-background"
+              />
+            </div>
+            <div className="space-y-1.5">
               <Label className="text-xs font-semibold">Alamat</Label>
               <Textarea 
-                placeholder="Alamat kantor / gudang supplier..."
+                placeholder={isSupplier ? "Alamat kantor / gudang supplier..." : "Alamat kantor / tempat tinggal pelanggan..."}
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
                 rows={3}

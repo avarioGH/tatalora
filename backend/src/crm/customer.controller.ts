@@ -66,6 +66,7 @@ export class CustomerController {
         phone: data.phone || null,
         email: data.email || null,
         address: data.address || null,
+        tax_id: data.tax_id || data.npwp || null,
         company_name: data.company_name || data.company || null,
         roles: Array.isArray(data.roles) ? data.roles : [role],
         warehouse_id: data.warehouse_id || undefined,
@@ -87,6 +88,7 @@ export class CustomerController {
         phone: data.phone,
         email: data.email,
         address: data.address,
+        ...(data.tax_id !== undefined || data.npwp !== undefined ? { tax_id: data.tax_id || data.npwp || null } : {}),
       },
     });
   }
