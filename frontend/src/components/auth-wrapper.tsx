@@ -5,12 +5,14 @@ import { useEffect, useState } from "react"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { AppSidebar } from "@/components/app-sidebar"
 import { AppHeader } from "@/components/app-header"
+import { AppLoadingScreen } from "@/components/ui/app-loading-screen"
 
 export function AuthWrapper({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const router = useRouter()
   const [mounted, setMounted] = useState(false)
   const [isAuthenticated, setIsAuthenticated] = useState(false)
+  const [initialLoadingComplete, setInitialLoadingComplete] = useState(false)
 
   // Public paths that do not require authentication
   const isPublicRoute =
@@ -64,20 +66,32 @@ export function AuthWrapper({ children }: { children: React.ReactNode }) {
 
   // POS Layout (Full screen, no sidebar)
   if (pathname.startsWith('/pos')) {
-    return <main className="h-screen w-full bg-background overflow-hidden flex flex-col">{children}</main>
+    return (
+      <>
+        {!initialLoadingComplete && (
+          <AppLoadingScreen onComplete={() => setInitialLoadingComplete(true)} />
+        )}
+        <main className="h-screen w-full bg-background overflow-hidden flex flex-col">{children}</main>
+      </>
+    )
   }
 
   return (
-    <SidebarProvider>
-      <div className="print:hidden"><AppSidebar /></div>
-      <div className="flex min-h-svh flex-1 flex-col overflow-hidden">
-        <div className="print:hidden"><AppHeader /></div>
-        <main className="flex-1 overflow-auto bg-background p-6 md:p-8 print:p-0 print:overflow-visible print:bg-white">
-          <div className="mx-auto w-full print:max-w-none print:mx-0 print:w-full">
-            {children}
-          </div>
-        </main>
-      </div>
-    </SidebarProvider>
+    <>
+      {!initialLoadingComplete && (
+        <AppLoadingScreen onComplete={() => setInitialLoadingComplete(true)} />
+      )}
+      <SidebarProvider>
+        <div className="print:hidden"><AppSidebar /></div>
+        <div className="flex min-h-svh flex-1 flex-col overflow-hidden">
+          <div className="print:hidden"><AppHeader /></div>
+          <main className="flex-1 overflow-auto bg-background p-6 md:p-8 print:p-0 print:overflow-visible print:bg-white">
+            <div className="mx-auto w-full print:max-w-none print:mx-0 print:w-full">
+              {children}
+            </div>
+          </main>
+        </div>
+      </SidebarProvider>
+    </>
   )
 }

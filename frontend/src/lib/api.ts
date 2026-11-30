@@ -24,7 +24,16 @@ api.interceptors.request.use((config) => {
 });
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    // Invalidate cache on mutations (POST, PUT, DELETE, PATCH)
+    const method = response.config?.method?.toLowerCase();
+    if (method && ['post', 'put', 'delete', 'patch'].includes(method)) {
+      import('./data-cache').then(({ invalidateCache }) => {
+        invalidateCache();
+      }).catch(() => {});
+    }
+    return response;
+  },
   (error) => {
     if (error.response && (error.response.status === 401 || error.response.status === 403)) {
       if (typeof window !== 'undefined' && window.location.pathname !== '/login') {

@@ -112,7 +112,7 @@ export function SaasSidebar() {
                      isActive={active}
                      className={`font-medium transition-colors duration-200 rounded-lg px-3 py-2.5 h-auto ${active ? 'bg-sidebar-primary text-sidebar-primary-foreground' : 'text-sidebar-foreground/70 hover:text-sidebar-foreground hover:bg-sidebar-accent'}`}
                      render={
-                       <Link href={item.url} className="flex items-center justify-between w-full">
+                       <Link href={item.url} prefetch={true} className="flex items-center justify-between w-full">
                          <div className="flex items-center gap-3">
                            <item.icon className={`h-[18px] w-[18px] ${active ? 'text-sidebar-primary' : 'text-sidebar-foreground/70'}`} />
                            <span className="text-[14px] leading-none">{item.title}</span>
@@ -135,7 +135,7 @@ export function SaasSidebar() {
                                isActive={subActive}
                                className={`text-[13px] py-1.5 h-auto transition-colors rounded-md ${subActive ? 'text-sidebar-primary-foreground font-bold' : 'text-sidebar-foreground/70 hover:text-sidebar-foreground hover:bg-sidebar-accent/50'}`}
                                render={
-                                 <Link href={subItem.url} className="w-full">
+                                 <Link href={subItem.url} prefetch={true} className="w-full">
                                    <span className="w-full flex justify-between items-center">
                                      {subItem.title}
                                    </span>
@@ -165,7 +165,7 @@ export function SaasSidebar() {
                      isActive={active}
                      className={`font-medium transition-colors duration-200 rounded-lg px-3 py-2.5 h-auto ${active ? 'bg-sidebar-primary text-sidebar-primary-foreground' : 'text-sidebar-foreground/70 hover:text-sidebar-foreground hover:bg-sidebar-accent'}`}
                      render={
-                       <Link href={item.url} className="flex items-center gap-3 w-full">
+                       <Link href={item.url} prefetch={true} className="flex items-center gap-3 w-full">
                          <item.icon className={`h-[18px] w-[18px] ${active ? 'text-sidebar-primary' : 'text-sidebar-foreground/70'}`} />
                          <span className="text-[14px] leading-none">{item.title}</span>
                        </Link>
@@ -188,6 +188,8 @@ export function SaasSidebar() {
    </Sidebar>
  )
 }
+
+
 
 
 

@@ -20,6 +20,7 @@ import {
   Search, Filter, Plus, Users, ChevronDown, FolderOpen, Mail, Phone, Building2, Trash2, Tag, Check, X
 } from "lucide-react"
 import { api } from "@/lib/api"
+import { cachedGet } from "@/lib/data-cache"
 
 export default function ContactsPage() {
   const router = useRouter()
@@ -86,7 +87,7 @@ export default function ContactsPage() {
   const fetchContacts = async () => {
     setLoading(true)
     try {
-      const res = await api.get('/customers?limit=100').catch(() => ({ data: { data: [] } }))
+      const res = await cachedGet('/customers?limit=100').catch(() => ({ data: { data: [] } }))
       const list = res.data?.data || res.data || []
       setContacts(list)
 
@@ -422,3 +423,5 @@ export default function ContactsPage() {
     </div>
   )
 }
+
+

@@ -28,6 +28,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog"
 import { PurchasingAPI, api } from "@/lib/api"
+import { cachedGet } from "@/lib/data-cache"
 import { PayVendorBillModal } from "@/components/purchasing/pay-vendor-bill-modal"
 import { downloadCSV, parseCSV } from "@/lib/csv-helper"
 
@@ -93,10 +94,10 @@ export default function PurchasesMainPage() {
     setLoading(true)
     try {
       const [invRes, ordRes, rfqRes, recRes] = await Promise.all([
-        api.get('/finance/invoices?type=AP&limit=100').catch(() => ({ data: { data: [] } })),
+        cachedGet('/finance/invoices?type=AP&limit=100').catch(() => ({ data: { data: [] } })),
         PurchasingAPI.getOrders({ limit: 100 }).catch(() => ({ data: [] })),
         PurchasingAPI.getRequests().catch(() => ({ data: [] })),
-        api.get('/purchasing/receipts').catch(() => ({ data: { data: [] } }))
+        cachedGet('/purchasing/receipts').catch(() => ({ data: { data: [] } }))
       ])
 
       setInvoices(invRes?.data?.data || invRes?.data || [])
@@ -826,3 +827,5 @@ export default function PurchasesMainPage() {
     </div>
   )
 }
+
+

@@ -28,6 +28,7 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog"
 import { B2BApi, api } from "@/lib/api"
+import { cachedGet } from "@/lib/data-cache"
 import { ReceivePaymentModal } from "@/components/sales/receive-payment-modal"
 import { Wallet } from "lucide-react"
 import { downloadCSV, parseCSV } from "@/lib/csv-helper"
@@ -161,7 +162,7 @@ export default function UnifiedSalesPage() {
     setLoading(true)
     try {
       const [invRes, ordRes, quoRes, delRes] = await Promise.all([
-        api.get('/finance/invoices?type=AR&limit=100').catch(() => ({ data: { data: [] } })),
+        cachedGet('/finance/invoices?type=AR&limit=100').catch(() => ({ data: { data: [] } })),
         B2BApi.getOrders({ limit: 100 }).catch(() => ({ data: [] })),
         B2BApi.getQuotations({ limit: 100 }).catch(() => ({ data: [] })),
         B2BApi.getDeliveries({ limit: 100 }).catch(() => ({ data: [] }))
@@ -968,3 +969,6 @@ export default function UnifiedSalesPage() {
     </div>
   )
 }
+
+
+
