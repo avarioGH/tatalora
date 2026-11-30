@@ -269,3 +269,46 @@ input:-webkit-autofill:active {
 .dark .focus\:bg-indigo-50:focus {
   background-color: rgba(0, 179, 193, 0.15) !important;
 }
+
+/* Custom Checkbox Styling for both Light and Dark mode */
+input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 4px;
+  border: 1px solid #cbd5e1;
+  background-color: #ffffff;
+  cursor: pointer;
+  display: inline-grid;
+  place-content: center;
+  transition: all 0.15s ease-in-out;
+  outline: none;
+}
+
+input[type="checkbox"]:focus-visible {
+  ring: 2px solid var(--ring);
+}
+
+input[type="checkbox"]:checked {
+  background-color: #4f46e5;
+  border-color: #4f46e5;
+  background-image: url("data:image/svg+xml,%3csvg viewBox='0 0 16 16' fill='white' xmlns='http://www.w3.org/2000/svg'%3e%3cpath d='M12.207 4.793a1 1 0 010 1.414l-5 5a1 1 0 01-1.414 0l-2-2a1 1 0 011.414-1.414L6.5 9.086l4.293-4.293a1 1 0 011.414 0z'/%3e%3c/svg%3e");
+  background-size: 100% 100%;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.dark input[type="checkbox"] {
+  border-color: #334155;
+  background-color: #111C30;
+}
+
+.dark input[type="checkbox"]:hover {
+  border-color: #00b3c1;
+}
+
+.dark input[type="checkbox"]:checked {
+  background-color: #00b3c1;
+  border-color: #00b3c1;
+}
