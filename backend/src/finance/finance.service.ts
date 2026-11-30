@@ -741,7 +741,7 @@ export class FinanceService {
                 idempotency_key: `${companyId}-OPENING_BALANCE-${ca.id}`,
                 description: `Saldo Awal Kas & Bank - ${ca.name} (${ca.code})`,
                 status: 'Posted',
-                created_by: '000000000000000000000999',
+                created_by: '000000000000000000000000',
                 items: {
                   create: [
                     {

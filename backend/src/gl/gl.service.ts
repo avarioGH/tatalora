@@ -5,6 +5,7 @@ import { Prisma } from '@prisma/client';
 
 export interface CreateJournalDto {
   companyId: string;
+  userId?: string;
   entryDate: Date;
   referenceType: string;
   referenceId: string;
@@ -106,7 +107,7 @@ export class GlService {
             : undefined,
         description: data.description,
         status: 'Posted',
-        created_by: (data as any).userId || '000000000000000000000999',
+        created_by: data.userId || (data as any).created_by || '000000000000000000000000',
       },
     });
 

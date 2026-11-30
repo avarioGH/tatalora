@@ -39,7 +39,8 @@ export class PosService {
     let customerId = data.customerId;
     let totalPosCogs = 0;
 
-    const _posResult = await this.prisma.$transaction(async (tx) => {
+    const _posResult = await this.prisma.$transaction(
+      async (tx) => {
         let resolvedWarehouseId = warehouseId;
         if (!resolvedWarehouseId) {
           const defaultWh = await tx.warehouse.findFirst({ where: { company_id: companyId } });
@@ -234,6 +235,9 @@ export class PosService {
       }
 
       return salesOrder;
+    }, {
+      timeout: 30000,
+      maxWait: 10000,
     });
     // Notify owners
     try {

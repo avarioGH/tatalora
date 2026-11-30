@@ -354,6 +354,7 @@ export class AccountingListener {
 
     await this.glService.createJournalEntryWithinTx(tx as any, {
       companyId: event.companyId,
+      userId: event.payload.userId,
       entryDate: event.occurredAt,
       referenceType: 'POS',
       referenceId: event.sourceEntityId,
