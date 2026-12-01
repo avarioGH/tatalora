@@ -493,16 +493,16 @@ export default function CreatePurchaseInvoicePage() {
                           <SelectTrigger className="h-9 bg-muted border-border text-xs w-full">
                             <SelectValue placeholder="Pajak">
                               {(val: any) => {
-                                if (val === "11") return "PPN 11%";
-                                if (val === "12") return "PPN 12%";
+                                if (val === "11") return "PPN 11% (12% × DPP 11/12)";
+                                if (val === "12") return "PPN 12% (DPP Penuh)";
                                 return "Bebas Pajak (0%)";
                               }}
                             </SelectValue>
                           </SelectTrigger>
                           <SelectContent>
                             <SelectItem value="0">Bebas Pajak (0%)</SelectItem>
-                            <SelectItem value="11">PPN 11%</SelectItem>
-                            <SelectItem value="12">PPN 12%</SelectItem>
+                            <SelectItem value="11">PPN 11% (12% × DPP 11/12)</SelectItem>
+                            <SelectItem value="12">PPN 12% (DPP Penuh)</SelectItem>
                           </SelectContent>
                         </Select>
                       </TableCell>

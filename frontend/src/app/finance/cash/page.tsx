@@ -215,6 +215,11 @@ export default function MutasiKasPage() {
               <Repeat className="w-4 h-4" /> Transfer Uang
             </Button>
           </Link>
+          <Link href="/finance/cash-reconciliation">
+            <Button variant="outline" className="border-cyan-500/30 text-cyan-600 hover:bg-cyan-50 dark:hover:bg-cyan-950 font-medium gap-1.5 text-sm">
+              <RefreshCw className="w-4 h-4" /> Rekonsiliasi Bank & GL
+            </Button>
+          </Link>
 
           {/* Dialog Tambah Akun Baru */}
           <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>

@@ -860,7 +860,7 @@ export default function ProductInventory() {
                 <TableHead className="text-right font-semibold">Harga Beli</TableHead>
                 <TableHead className="text-right font-semibold">Harga Jual</TableHead>
                 <TableHead className="text-center font-semibold">Qty Total</TableHead>
-                <TableHead className="text-right font-semibold" title="Total Nilai HPP = Qty × Harga Beli">Valuasi HPP (Qty × Beli)</TableHead>
+                <TableHead className="text-right font-semibold" title="Estimasi Operasional = Qty × Harga Beli (Nilai akuntansi aktual menggunakan metode FIFO di Neraca)">Estimasi Nilai Stok (Qty × Beli)</TableHead>
                 <TableHead className="w-[50px]"></TableHead>
               </TableRow>
             </TableHeader>
