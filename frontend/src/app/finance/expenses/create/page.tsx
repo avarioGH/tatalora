@@ -47,8 +47,9 @@ export default function CreateExpensePage() {
 
   // Line items
   const [items, setItems] = useState([
-    { id: 1, accountId: "", desc: "", amount: 0 }
+    { id: 1, accountId: "", desc: "", amount: 0, taxRate: 0 }
   ])
+  const [attachmentFile, setAttachmentFile] = useState<File | null>(null)
 
   useEffect(() => {
     async function fetchMaster() {
@@ -92,7 +93,7 @@ export default function CreateExpensePage() {
   }, [])
 
   const addRow = () => {
-    setItems([...items, { id: Date.now(), accountId: "", desc: "", amount: 0 }])
+    setItems([...items, { id: Date.now(), accountId: "", desc: "", amount: 0, taxRate: 0 }])
   }
 
   const removeRow = (id: number) => {
@@ -107,7 +108,9 @@ export default function CreateExpensePage() {
     setItems(updated)
   }
 
-  const totalAmount = items.reduce((sum, item) => sum + (Number(item.amount) || 0), 0)
+  const subtotalAmount = items.reduce((sum, item) => sum + (Number(item.amount) || 0), 0)
+  const totalTax = items.reduce((sum, item) => sum + ((Number(item.amount) || 0) * ((Number(item.taxRate) || 0) / 100)), 0)
+  const totalAmount = subtotalAmount + totalTax
 
   const formatIDR = (val: number) => {
     return new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(val || 0)
@@ -316,8 +319,9 @@ export default function CreateExpensePage() {
               <Table>
                 <TableHeader className="bg-muted/50 border-y border-border">
                   <TableRow>
-                    <TableHead className="w-[45%] text-foreground font-semibold">Akun Beban</TableHead>
-                    <TableHead className="w-[30%] text-foreground font-semibold">Deskripsi</TableHead>
+                    <TableHead className="w-[35%] text-foreground font-semibold">Akun Beban</TableHead>
+                    <TableHead className="w-[25%] text-foreground font-semibold">Deskripsi</TableHead>
+                    <TableHead className="w-[15%] text-foreground font-semibold">Pajak</TableHead>
                     <TableHead className="w-[20%] text-right text-foreground font-semibold">Jumlah (Rp)</TableHead>
                     <TableHead className="w-[5%]"></TableHead>
                   </TableRow>
@@ -349,6 +353,17 @@ export default function CreateExpensePage() {
                           onChange={(e) => handleItemChange(index, "desc", e.target.value)}
                           className="bg-background border-border text-xs"
                         />
+                      </TableCell>
+                      <TableCell className="p-3">
+                        <select
+                          value={item.taxRate || 0}
+                          onChange={(e) => handleItemChange(index, "taxRate", Number(e.target.value))}
+                          className="w-full h-9 rounded-md border border-border bg-background px-2 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+                        >
+                          <option value={0}>Tanpa Pajak</option>
+                          <option value={11}>PPN 11%</option>
+                          <option value={12}>PPN 12%</option>
+                        </select>
                       </TableCell>
                       <TableCell className="p-3 text-right">
                         <Input 
@@ -387,8 +402,28 @@ export default function CreateExpensePage() {
             </CardHeader>
             <CardContent className="p-6 space-y-4">
               <div className="flex justify-between items-center text-sm">
-                <span className="text-muted-foreground">Total Transaksi</span>
+                <span className="text-muted-foreground">Subtotal</span>
+                <span className="font-medium">{formatIDR(subtotalAmount)}</span>
+              </div>
+              <div className="flex justify-between items-center text-sm">
+                <span className="text-muted-foreground">Total Pajak (PPN)</span>
+                <span className="font-medium">{formatIDR(totalTax)}</span>
+              </div>
+              <div className="flex justify-between items-center text-sm pt-2 border-t border-border">
+                <span className="text-muted-foreground font-semibold">Total Transaksi</span>
                 <span className="text-xl font-bold text-violet-600">{formatIDR(totalAmount)}</span>
+              </div>
+              <div className="pt-2 space-y-1.5">
+                <Label className="text-xs font-medium text-muted-foreground">Lampiran Bukti (Opsional)</Label>
+                <Input
+                  type="file"
+                  accept="image/*,.pdf"
+                  onChange={(e) => setAttachmentFile(e.target.files?.[0] || null)}
+                  className="text-xs cursor-pointer"
+                />
+                {attachmentFile && (
+                  <p className="text-[11px] text-emerald-600 truncate">Terlampir: {attachmentFile.name}</p>
+                )}
               </div>
 
               <div className="pt-6 space-y-3">

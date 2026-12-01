@@ -37,7 +37,7 @@ export default function PurchasesMainPage() {
   const [activeWorkflowTab, setActiveWorkflowTab] = useState(() => {
     if (typeof window !== "undefined") {
       const t = new URLSearchParams(window.location.search).get("tab")
-      if (t && ["Penagihan", "Penerimaan", "Pesanan", "Penawaran"].includes(t)) return t
+      if (t && ["Penagihan", "Penerimaan", "Pesanan", "Penawaran", "Tukar Faktur"].includes(t)) return t
     }
     return "Penagihan"
   })
@@ -45,7 +45,7 @@ export default function PurchasesMainPage() {
   useEffect(() => {
     const handleUrlTab = () => {
       const t = new URLSearchParams(window.location.search).get("tab")
-      if (t && ["Penagihan", "Penerimaan", "Pesanan", "Penawaran"].includes(t)) {
+      if (t && ["Penagihan", "Penerimaan", "Pesanan", "Penawaran", "Tukar Faktur"].includes(t)) {
         setActiveWorkflowTab(t)
       }
     }
@@ -460,6 +460,21 @@ export default function PurchasesMainPage() {
         >
           <Receipt className="w-3.5 h-3.5" /> Faktur Tagihan (Bills)
         </Button>
+        <Button 
+          variant={activeWorkflowTab === "Tukar Faktur" ? "secondary" : "outline"} 
+          size="sm" 
+          onClick={() => {
+            setActiveWorkflowTab("Tukar Faktur")
+            if (typeof window !== "undefined") {
+              const url = new URL(window.location.href)
+              url.searchParams.set("tab", "Tukar Faktur")
+              window.history.replaceState({}, "", url.toString())
+            }
+          }}
+          className={`h-8 text-xs gap-1.5 ${activeWorkflowTab === "Tukar Faktur" ? "bg-cyan-100 text-cyan-800 dark:bg-cyan-900/40 dark:text-cyan-200 border border-cyan-300 font-semibold" : "hover:border-cyan-500 hover:text-cyan-600"}`}
+        >
+          <FileText className="w-3.5 h-3.5" /> Tukar Faktur
+        </Button>
       </div>
 
       {/* Summary KPI Cards Jurnal Mekari */}
@@ -715,6 +730,27 @@ export default function PurchasesMainPage() {
                     </TableRow>
                   ))
                 )}
+              </TableBody>
+            </Table>
+          ) : activeWorkflowTab === "Tukar Faktur" ? (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Tanggal</TableHead>
+                  <TableHead>No. Tukar Faktur</TableHead>
+                  <TableHead>Supplier / Pemasok</TableHead>
+                  <TableHead>No. Tagihan Referensi</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right pr-4">Total</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                <TableRow>
+                  <TableCell colSpan={6} className="text-center py-16 text-muted-foreground">
+                    <p className="text-base font-medium">Belum ada dokumen Tukar Faktur pembelian.</p>
+                    <p className="text-xs mt-1 text-muted-foreground">Dokumen tukar faktur vendor yang merujuk ke tagihan pembelian akan tampil di sini.</p>
+                  </TableCell>
+                </TableRow>
               </TableBody>
             </Table>
           ) : (

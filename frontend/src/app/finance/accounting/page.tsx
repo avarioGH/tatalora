@@ -237,6 +237,14 @@ export default function ChartOfAccountsPage() {
           </Button>
 
           <Button 
+            variant="outline"
+            onClick={() => router.push("/finance/gl/create")}
+            className="h-9 px-4 gap-2 font-medium"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Buat Jurnal Umum</span>
+          </Button>
+          <Button 
             onClick={() => setCreateModalOpen(true)}
             className="h-9 px-4 bg-indigo-600 hover:bg-indigo-700 text-white gap-2 font-medium"
           >
