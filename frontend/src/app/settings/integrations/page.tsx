@@ -190,6 +190,32 @@ export default function IntegrationsPage() {
 
  </CardContent>
  </Card>
+
+ <Card className="border border-border bg-card">
+   <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+     <div>
+       <CardTitle className="text-lg font-bold">Coretax &amp; e-Faktur DJP</CardTitle>
+       <CardDescription>
+         Kesiapan ekspor faktur pajak keluaran &amp; bukti potong PPh (XML/CSV) sesuai skema Direktorat Jenderal Pajak.
+       </CardDescription>
+     </div>
+     <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+       Siap Ekspor (CSV/XML)
+     </span>
+   </CardHeader>
+   <CardContent className="pt-4">
+     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+       <div className="border rounded-lg p-3 bg-muted/20">
+         <p className="text-xs text-muted-foreground">Skema PPN Berlaku</p>
+         <p className="font-medium mt-0.5">PMK 131/2024 (PPN 11% &amp; 12% DPP 11/12)</p>
+       </div>
+       <div className="border rounded-lg p-3 bg-muted/20">
+         <p className="text-xs text-muted-foreground">Bukti Potong Unifikasi</p>
+         <p className="font-medium mt-0.5">PPh 21, PPh 23, &amp; PPh 4(2) Final</p>
+       </div>
+     </div>
+   </CardContent>
+ </Card>
  </div>
  )
 }

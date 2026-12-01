@@ -580,7 +580,7 @@ export default function CreatePurchaseInvoicePage() {
                 </div>
               </div>
               <div className="flex justify-between items-center text-sm">
-                <span className="text-muted-foreground">Pemotongan (PPh / PPh 23)</span>
+                <span className="text-muted-foreground">Pemotongan (PPh 23 / PPh 4(2) Final)</span>
                 <div className="w-36">
                   <Input type="number" min="0" value={withholdingTax} onChange={e => setWithholdingTax(parseFloat(e.target.value) || 0)} className="h-8 text-right bg-muted text-xs" />
                 </div>
