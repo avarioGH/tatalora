@@ -21,6 +21,7 @@ import {
 } from "lucide-react"
 import { api } from "@/lib/api"
 import { cachedGet } from "@/lib/data-cache"
+import { ContactFormModal } from "@/components/crm/contact-form-modal"
 
 export default function ContactsPage() {
   const router = useRouter()
@@ -33,6 +34,7 @@ export default function ContactsPage() {
   const [customGroups, setCustomGroups] = useState<string[]>([])
   const [newGroupModalOpen, setNewGroupModalOpen] = useState(false)
   const [newGroupName, setNewGroupName] = useState("")
+  const [contactModalOpen, setContactModalOpen] = useState(false)
 
   const baseTabs = ["Semua", "Pelanggan", "Vendor"]
 
@@ -210,11 +212,7 @@ export default function ContactsPage() {
         </div>
         
         <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-          <Link href="/crm/partners/create">
-            <Button className="gap-2 bg-blue-600 hover:bg-blue-700 text-white shadow-sm font-semibold">
-              <Plus className="h-4 w-4" /> Tambah Kontak Baru
-            </Button>
-          </Link>
+          <Button onClick={() => setContactModalOpen(true)} className="gap-2 bg-blue-600 hover:bg-blue-700 text-white shadow-sm font-semibold"><Plus className="h-4 w-4" /> Tambah Kontak Baru</Button>
         </div>
       </div>
 
@@ -420,8 +418,17 @@ export default function ContactsPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <ContactFormModal
+        open={contactModalOpen}
+        onOpenChange={setContactModalOpen}
+        onSuccess={() => fetchContacts()}
+      />
     </div>
   )
 }
+
+
+
 
 

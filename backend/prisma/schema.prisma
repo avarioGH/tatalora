@@ -1654,6 +1654,22 @@ model Customer {
   delivery_address String?
   tax_id           String?
 
+  // Extended Contact & Account Mapping Fields
+  first_name            String?
+  middle_name           String?
+  last_name             String?
+  mobile_phone          String?
+  identity_type         String?
+  identity_number       String?
+  other_info            String?
+  fax                   String?
+  bank_accounts         Json?
+  receivable_account_id String? @db.Uuid
+  payable_account_id    String? @db.Uuid
+  max_receivable        Float?
+  max_payable           Float?
+  payment_terms         String? @default("Net 30")
+
   orders               SalesOrder[]
   quotations           Quotation[]
   invoices_as_customer Invoice[]          @relation("InvoiceCustomer")
