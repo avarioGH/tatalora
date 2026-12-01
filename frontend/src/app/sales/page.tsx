@@ -168,10 +168,10 @@ export default function UnifiedSalesPage() {
         B2BApi.getDeliveries({ limit: 100 }).catch(() => ({ data: [] }))
       ])
       
-      setInvoices(invRes?.data?.data || invRes?.data || [])
-      setOrders(ordRes?.data?.data || ordRes?.data || [])
-      setQuotations(quoRes?.data?.data || quoRes?.data || [])
-      setDeliveries(delRes?.data?.data || delRes?.data || [])
+      setInvoices(Array.isArray(invRes) ? invRes : (invRes?.data?.data || invRes?.data || []))
+      setOrders(Array.isArray(ordRes) ? ordRes : (ordRes?.data?.data || ordRes?.data || []))
+      setQuotations(Array.isArray(quoRes) ? quoRes : (quoRes?.data?.data || quoRes?.data || []))
+      setDeliveries(Array.isArray(delRes) ? delRes : (delRes?.data?.data || delRes?.data || []))
     } catch (err) {
       console.error(err)
     } finally {

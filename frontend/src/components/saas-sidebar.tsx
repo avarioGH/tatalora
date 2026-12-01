@@ -22,7 +22,7 @@ import {
  LayoutDashboard, ShoppingCart, ShoppingBag, Receipt, Box, Database, 
  BarChart3, Wallet, FileText, Building, Users, BadgeDollarSign, 
  HeartHandshake, MonitorSmartphone, Truck, Store, Star, Settings, HelpCircle, LogOut, Hexagon, ShieldCheck,
-  Calculator, Building2
+  Calculator, Building2, Factory
 } from "lucide-react"
 
 type MenuItem = {
@@ -44,6 +44,8 @@ const items: MenuItem[] = [
   { title: "Biaya", url: "/finance/expenses", icon: Receipt, id: "expenses" },
   { title: "Kontak", url: "/crm/partners", icon: Users, id: "contacts" },
   { title: "Produk", url: "/inventory/products", icon: Box, id: "products" },
+  { title: "Produksi", url: "/manufacturing", icon: Factory, id: "manufacturing" },
+  { title: "Pengiriman", url: "/sales?tab=Pengiriman", icon: Truck, id: "deliveries" },
   { title: "Aset", url: "/finance/assets", icon: Building, id: "assets" },
   { title: "Daftar Akun", url: "/finance/accounting", icon: FileText, id: "accounting" },
   { title: "Konsolidasi", url: "/finance/consolidation", icon: Building2, id: "consolidation" },
