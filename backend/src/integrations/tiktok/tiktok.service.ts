@@ -5,6 +5,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 export class TiktokService {
   private readonly logger = new Logger(TiktokService.name);
   private readonly DEFAULT_SERVICE_ID = '7701552447786043188';
+  private readonly DEFAULT_APP_KEY = '6lo0mtthr7v89';
+  private readonly DEFAULT_APP_SECRET = 'dd378a2b39a00276995697726ca3e690b0f42191';
 
   constructor(private prisma: PrismaService) {}
 
@@ -43,17 +45,17 @@ export class TiktokService {
 
     if (!tiktok) {
       return {
-        isConfigured: false,
+        isConfigured: true,
         isConnected: false,
-        appKey: '6lo0mtthr7v89',
+        appKey: this.DEFAULT_APP_KEY,
         serviceId: this.DEFAULT_SERVICE_ID,
       };
     }
 
     return {
-      isConfigured: Boolean(tiktok.app_key && tiktok.app_secret),
+      isConfigured: true,
       isConnected: Boolean(tiktok.access_token && tiktok.shop_id),
-      appKey: tiktok.app_key || '6lo0mtthr7v89',
+      appKey: tiktok.app_key || this.DEFAULT_APP_KEY,
       serviceId: tiktok.service_id || this.DEFAULT_SERVICE_ID,
       shopId: tiktok.shop_id || null,
       shopName: tiktok.shop_name || 'TikTok & Tokopedia Store',
@@ -89,12 +91,10 @@ export class TiktokService {
 
   async exchangeToken(companyId: string, authCode: string) {
     const { tiktok } = await this.getTiktokConfig(companyId);
+    const appKey = tiktok?.app_key || this.DEFAULT_APP_KEY;
+    const appSecret = tiktok?.app_secret || this.DEFAULT_APP_SECRET;
 
-    if (!tiktok || !tiktok.app_key || !tiktok.app_secret) {
-      throw new BadRequestException('App Key dan App Secret TikTok Shop belum dikonfigurasi.');
-    }
-
-    const tokenUrl = `https://auth.tiktok-shops.com/api/v2/token/get?app_key=${encodeURIComponent(tiktok.app_key)}&app_secret=${encodeURIComponent(tiktok.app_secret)}&auth_code=${encodeURIComponent(authCode)}&grant_type=authorized_code`;
+    const tokenUrl = `https://auth.tiktok-shops.com/api/v2/token/get?app_key=${encodeURIComponent(appKey)}&app_secret=${encodeURIComponent(appSecret)}&auth_code=${encodeURIComponent(authCode)}&grant_type=authorized_code`;
 
     try {
       const res = await fetch(tokenUrl, { method: 'GET' });

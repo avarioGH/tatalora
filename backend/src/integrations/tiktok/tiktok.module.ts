@@ -1,11 +1,11 @@
 import { Module } from '@nestjs/common';
-import { TiktokController } from './tiktok.controller';
+import { TiktokController, TiktokWebhookController } from './tiktok.controller';
 import { TiktokService } from './tiktok.service';
 import { PrismaModule } from '../../prisma/prisma.module';
 
 @Module({
   imports: [PrismaModule],
-  controllers: [TiktokController],
+  controllers: [TiktokController, TiktokWebhookController],
   providers: [TiktokService],
   exports: [TiktokService],
 })

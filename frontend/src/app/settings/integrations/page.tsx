@@ -31,7 +31,26 @@ export default function IntegrationsPage() {
  const [tiktokSyncing, setTiktokSyncing] = useState(false)
 
  useEffect(() => {
- fetchStatus()
+   if (typeof window !== 'undefined') {
+     const params = new URLSearchParams(window.location.search)
+     const code = params.get('code')
+     if (code) {
+       api.post('/integrations/tiktok/callback', { code })
+         .then(() => api.post('/integrations/tiktok/sync'))
+         .then(() => {
+           alert('Toko TikTok & Tokopedia berhasil terhubung dan data sedang disinkronkan!')
+           window.history.replaceState({}, '', '/settings/integrations')
+           fetchStatus()
+         })
+         .catch((err) => {
+           alert('Gagal menghubungkan TikTok: ' + (err.response?.data?.message || err.message))
+         })
+     } else {
+       fetchStatus()
+     }
+   } else {
+     fetchStatus()
+   }
  }, [])
 
  const fetchStatus = async () => {
@@ -314,15 +333,10 @@ export default function IntegrationsPage() {
        </div>
 
        {!tiktokStatus?.isConnected && (
-         <div className="flex justify-end gap-2 pt-2">
-           <Button type="submit" disabled={tiktokSaving}>
-             {tiktokSaving ? 'Menyimpan...' : 'Simpan Kredensial TikTok'}
+         <div className="flex flex-wrap justify-end gap-2 pt-2">
+           <Button type="button" onClick={handleConnectTiktok} className="bg-slate-900 hover:bg-slate-800 text-white">
+             Hubungkan Toko TikTok &amp; Tokopedia (1-Klik)
            </Button>
-           {tiktokStatus?.isConfigured && (
-             <Button type="button" onClick={handleConnectTiktok} className="bg-slate-900 hover:bg-slate-800 text-white">
-               Otorisasi Toko TikTok &amp; Tokopedia
-             </Button>
-           )}
          </div>
        )}
      </form>

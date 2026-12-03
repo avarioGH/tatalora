@@ -53,3 +53,12 @@ export class TiktokController {
     return this.tiktokService.syncOrdersAndFinance(req.user.company_id || req.user.companyId);
   }
 }
+
+@Controller('integrations/tiktok/webhook')
+export class TiktokWebhookController {
+  @Post()
+  async handleWebhook(@Body() body: any) {
+    console.log('[TikTok Webhook Received]', JSON.stringify(body));
+    return { code: 0, message: 'success' };
+  }
+}
