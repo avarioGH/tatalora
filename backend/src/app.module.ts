@@ -33,6 +33,7 @@ import { HrModule } from './hr/hr.module';
 import { PosModule } from './pos/pos.module';
 import { NotificationModule } from './notification/notification.module';
 import { ShopeeModule } from './integrations/shopee/shopee.module';
+import { TiktokModule } from './integrations/tiktok/tiktok.module';
 import { ServeStaticModule } from '@nestjs/serve-static';
 import { join } from 'path';
 import { AiModule } from './ai/ai.module';
@@ -97,6 +98,7 @@ import { AdminModule } from './admin/admin.module';
     PosModule,
     NotificationModule,
     ShopeeModule,
+    TiktokModule,
     AiModule,
     MrpModule,
     MasterDataModule,

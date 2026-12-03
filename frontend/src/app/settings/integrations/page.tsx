@@ -20,6 +20,16 @@ export default function IntegrationsPage() {
  partnerKey:""
  })
 
+ // TikTok Shop & Tokopedia State
+ const [tiktokStatus, setTiktokStatus] = useState<any>(null)
+ const [tiktokForm, setTiktokForm] = useState({
+ appKey: "6lo0mtthr7v89",
+ appSecret: "",
+ serviceId: "7701552447786043188"
+ })
+ const [tiktokSaving, setTiktokSaving] = useState(false)
+ const [tiktokSyncing, setTiktokSyncing] = useState(false)
+
  useEffect(() => {
  fetchStatus()
  }, [])
@@ -27,16 +37,67 @@ export default function IntegrationsPage() {
  const fetchStatus = async () => {
  try {
  setLoading(true)
- const res = await api.get('/integrations/shopee/status')
- setStatus(res.data)
- if (res.data.partnerId) {
- setFormData(prev => ({ ...prev, partnerId: res.data.partnerId }))
+ const [res, ttRes] = await Promise.all([
+   api.get('/integrations/shopee/status').catch(() => ({ data: null })),
+   api.get('/integrations/tiktok/status').catch(() => ({ data: null }))
+ ])
+ if (res?.data) {
+   setStatus(res.data)
+   if (res.data.partnerId) {
+     setFormData(prev => ({ ...prev, partnerId: res.data.partnerId }))
+   }
+ }
+ if (ttRes?.data) {
+   setTiktokStatus(ttRes.data)
+   setTiktokForm(prev => ({
+     ...prev,
+     appKey: ttRes.data.appKey || "6lo0mtthr7v89",
+     serviceId: ttRes.data.serviceId || "7701552447786043188"
+   }))
  }
  } catch (e) {
  console.error(e)
  } finally {
  setLoading(false)
  }
+ }
+
+ const handleSaveTiktok = async (e: React.FormEvent) => {
+   e.preventDefault()
+   try {
+     setTiktokSaving(true)
+     await api.post('/integrations/tiktok/save-credentials', tiktokForm)
+     alert('Kredensial TikTok Shop & Tokopedia berhasil disimpan!')
+     fetchStatus()
+   } catch (e: any) {
+     alert('Gagal menyimpan kredensial TikTok: ' + (e.response?.data?.message || e.message))
+   } finally {
+     setTiktokSaving(false)
+   }
+ }
+
+ const handleConnectTiktok = async () => {
+   try {
+     const res = await api.post('/integrations/tiktok/auth-url')
+     if (res.data.authUrl) {
+       window.open(res.data.authUrl, '_blank')
+     }
+   } catch (e: any) {
+     alert('Gagal membuat URL otorisasi TikTok: ' + (e.response?.data?.message || e.message))
+   }
+ }
+
+ const handleSyncTiktok = async () => {
+   try {
+     setTiktokSyncing(true)
+     const res = await api.post('/integrations/tiktok/sync')
+     alert(res.data.message || 'Sinkronisasi TikTok & Tokopedia selesai!')
+     fetchStatus()
+   } catch (e: any) {
+     alert('Gagal sinkronisasi TikTok: ' + (e.response?.data?.message || e.message))
+   } finally {
+     setTiktokSyncing(false)
+   }
  }
 
  const handleSaveCredentials = async (e: React.FormEvent) => {
@@ -189,6 +250,92 @@ export default function IntegrationsPage() {
  )}
 
  </CardContent>
+ </Card>
+
+ {/* TikTok Shop & Tokopedia Open Platform */}
+ <Card className="border border-border bg-card">
+   <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+     <div className="flex items-center space-x-3">
+       <div className="p-2 bg-slate-900 dark:bg-slate-800 rounded-lg text-white">
+         <ShoppingBag className="w-6 h-6" />
+       </div>
+       <div>
+         <CardTitle className="text-xl">TikTok Shop &amp; Tokopedia</CardTitle>
+         <CardDescription>Sinkronisasi pesanan, produk, dan laporan keuangan toko TikTok Shop &amp; Tokopedia secara otomatis</CardDescription>
+       </div>
+     </div>
+     <div>
+       {tiktokStatus?.isConnected ? (
+         <span className="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-green-100 text-green-800">
+           <CheckCircle2 className="w-4 h-4 mr-1.5" /> Terhubung ({tiktokStatus.shopName})
+         </span>
+       ) : (
+         <span className="inline-flex items-center px-3 py-1 rounded-full text-sm font-medium bg-muted text-muted-foreground">
+           <AlertCircle className="w-4 h-4 mr-1.5" /> Belum Terhubung
+         </span>
+       )}
+     </div>
+   </CardHeader>
+   <CardContent className="pt-4 space-y-6">
+     <form onSubmit={handleSaveTiktok} className="space-y-4">
+       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+         <div className="space-y-2">
+           <Label htmlFor="ttAppKey">App Key</Label>
+           <Input
+             id="ttAppKey"
+             value={tiktokForm.appKey}
+             onChange={e => setTiktokForm({ ...tiktokForm, appKey: e.target.value })}
+             required
+             disabled={tiktokStatus?.isConnected}
+           />
+         </div>
+         <div className="space-y-2">
+           <Label htmlFor="ttServiceId">Service ID</Label>
+           <Input
+             id="ttServiceId"
+             value={tiktokForm.serviceId}
+             onChange={e => setTiktokForm({ ...tiktokForm, serviceId: e.target.value })}
+             required
+             disabled={tiktokStatus?.isConnected}
+           />
+         </div>
+         <div className="space-y-2">
+           <Label htmlFor="ttAppSecret">App Secret</Label>
+           <Input
+             id="ttAppSecret"
+             type="password"
+             placeholder="Masukkan App Secret dari TikTok Partner Center"
+             value={tiktokForm.appSecret}
+             onChange={e => setTiktokForm({ ...tiktokForm, appSecret: e.target.value })}
+             required
+             disabled={tiktokStatus?.isConnected}
+           />
+         </div>
+       </div>
+
+       {!tiktokStatus?.isConnected && (
+         <div className="flex justify-end gap-2 pt-2">
+           <Button type="submit" disabled={tiktokSaving}>
+             {tiktokSaving ? 'Menyimpan...' : 'Simpan Kredensial TikTok'}
+           </Button>
+           {tiktokStatus?.isConfigured && (
+             <Button type="button" onClick={handleConnectTiktok} className="bg-slate-900 hover:bg-slate-800 text-white">
+               Otorisasi Toko TikTok &amp; Tokopedia
+             </Button>
+           )}
+         </div>
+       )}
+     </form>
+
+     {tiktokStatus?.isConnected && (
+       <div className="flex justify-end pt-4 border-t">
+         <Button onClick={handleSyncTiktok} disabled={tiktokSyncing} variant="outline" className="flex items-center gap-2">
+           <RefreshCw className={`w-4 h-4 ${tiktokSyncing ? 'animate-spin' : ''}`} />
+           {tiktokSyncing ? 'Menarik Data...' : 'Tarik Data Pesanan & Keuangan'}
+         </Button>
+       </div>
+     )}
+   </CardContent>
  </Card>
 
  <Card className="border border-border bg-card">
