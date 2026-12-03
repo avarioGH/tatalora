@@ -295,54 +295,20 @@ export default function IntegrationsPage() {
        )}
      </div>
    </CardHeader>
-   <CardContent className="pt-4 space-y-6">
-     <form onSubmit={handleSaveTiktok} className="space-y-4">
-       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-         <div className="space-y-2">
-           <Label htmlFor="ttAppKey">App Key</Label>
-           <Input
-             id="ttAppKey"
-             value={tiktokForm.appKey}
-             onChange={e => setTiktokForm({ ...tiktokForm, appKey: e.target.value })}
-             required
-             disabled={tiktokStatus?.isConnected}
-           />
-         </div>
-         <div className="space-y-2">
-           <Label htmlFor="ttServiceId">Service ID</Label>
-           <Input
-             id="ttServiceId"
-             value={tiktokForm.serviceId}
-             onChange={e => setTiktokForm({ ...tiktokForm, serviceId: e.target.value })}
-             required
-             disabled={tiktokStatus?.isConnected}
-           />
-         </div>
-         <div className="space-y-2">
-           <Label htmlFor="ttAppSecret">App Secret</Label>
-           <Input
-             id="ttAppSecret"
-             type="password"
-             placeholder="Masukkan App Secret dari TikTok Partner Center"
-             value={tiktokForm.appSecret}
-             onChange={e => setTiktokForm({ ...tiktokForm, appSecret: e.target.value })}
-             required
-             disabled={tiktokStatus?.isConnected}
-           />
-         </div>
+   <CardContent className="pt-4 space-y-4">
+     {!tiktokStatus?.isConnected && (
+       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-lg border border-border bg-muted/20">
+         <p className="text-sm text-muted-foreground">
+           Klik tombol di samping untuk login ke akun Seller Center TikTok Shop / Tokopedia Anda dan memberikan izin akses otomatis.
+         </p>
+         <Button type="button" onClick={handleConnectTiktok} className="bg-slate-900 hover:bg-slate-800 text-white shrink-0">
+           Hubungkan Toko TikTok &amp; Tokopedia (1-Klik)
+         </Button>
        </div>
-
-       {!tiktokStatus?.isConnected && (
-         <div className="flex flex-wrap justify-end gap-2 pt-2">
-           <Button type="button" onClick={handleConnectTiktok} className="bg-slate-900 hover:bg-slate-800 text-white">
-             Hubungkan Toko TikTok &amp; Tokopedia (1-Klik)
-           </Button>
-         </div>
-       )}
-     </form>
+     )}
 
      {tiktokStatus?.isConnected && (
-       <div className="flex justify-end pt-4 border-t">
+       <div className="flex justify-end pt-2">
          <Button onClick={handleSyncTiktok} disabled={tiktokSyncing} variant="outline" className="flex items-center gap-2">
            <RefreshCw className={`w-4 h-4 ${tiktokSyncing ? 'animate-spin' : ''}`} />
            {tiktokSyncing ? 'Menarik Data...' : 'Tarik Data Pesanan & Keuangan'}
