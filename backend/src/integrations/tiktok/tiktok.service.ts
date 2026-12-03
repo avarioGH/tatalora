@@ -1,6 +1,5 @@
 import { Injectable, BadRequestException, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
-import * as crypto from 'crypto';
 
 @Injectable()
 export class TiktokService {
@@ -9,12 +8,40 @@ export class TiktokService {
 
   constructor(private prisma: PrismaService) {}
 
-  async getStatus(companyId: string) {
-    const cred = await this.prisma.integrationCredential.findFirst({
-      where: { company_id: companyId, provider: 'TIKTOK_SHOP' },
+  private async getTiktokConfig(companyId: string) {
+    const setting = await this.prisma.companySetting.findUnique({
+      where: { company_id: companyId },
     });
+    const extra = ((setting as any)?.extra_settings as any) || {};
+    return { setting, tiktok: extra.tiktok_shop || null };
+  }
 
-    if (!cred) {
+  private async saveTiktokConfig(companyId: string, tiktokData: any) {
+    const existing = await this.prisma.companySetting.findUnique({
+      where: { company_id: companyId },
+    });
+    const extra = ((existing as any)?.extra_settings as any) || {};
+    const updatedExtra = { ...extra, tiktok_shop: tiktokData };
+
+    if (existing) {
+      await (this.prisma.companySetting as any).update({
+        where: { company_id: companyId },
+        data: { extra_settings: updatedExtra },
+      });
+    } else {
+      await (this.prisma.companySetting as any).create({
+        data: {
+          company_id: companyId,
+          extra_settings: updatedExtra,
+        },
+      });
+    }
+  }
+
+  async getStatus(companyId: string) {
+    const { tiktok } = await this.getTiktokConfig(companyId);
+
+    if (!tiktok) {
       return {
         isConfigured: false,
         isConnected: false,
@@ -23,15 +50,14 @@ export class TiktokService {
       };
     }
 
-    const meta = (cred.metadata as any) || {};
     return {
-      isConfigured: Boolean(cred.api_key && cred.api_secret),
-      isConnected: Boolean(cred.access_token && meta.shop_id),
-      appKey: cred.api_key || '6lo0mtthr7v89',
-      serviceId: meta.service_id || this.DEFAULT_SERVICE_ID,
-      shopId: meta.shop_id || null,
-      shopName: meta.shop_name || 'TikTok & Tokopedia Store',
-      lastSyncedAt: meta.last_synced_at || null,
+      isConfigured: Boolean(tiktok.app_key && tiktok.app_secret),
+      isConnected: Boolean(tiktok.access_token && tiktok.shop_id),
+      appKey: tiktok.app_key || '6lo0mtthr7v89',
+      serviceId: tiktok.service_id || this.DEFAULT_SERVICE_ID,
+      shopId: tiktok.shop_id || null,
+      shopName: tiktok.shop_name || 'TikTok & Tokopedia Store',
+      lastSyncedAt: tiktok.last_synced_at || null,
     };
   }
 
@@ -41,49 +67,20 @@ export class TiktokService {
     appSecret: string,
     serviceId?: string,
   ) {
-    const existing = await this.prisma.integrationCredential.findFirst({
-      where: { company_id: companyId, provider: 'TIKTOK_SHOP' },
-    });
-
-    const meta = {
-      ...((existing?.metadata as any) || {}),
+    const { tiktok } = await this.getTiktokConfig(companyId);
+    await this.saveTiktokConfig(companyId, {
+      ...(tiktok || {}),
+      app_key: appKey.trim(),
+      app_secret: appSecret.trim(),
       service_id: serviceId || this.DEFAULT_SERVICE_ID,
-    };
-
-    if (existing) {
-      await this.prisma.integrationCredential.update({
-        where: { id: existing.id },
-        data: {
-          api_key: appKey.trim(),
-          api_secret: appSecret.trim(),
-          metadata: meta,
-          status: 'ACTIVE',
-        },
-      });
-    } else {
-      await this.prisma.integrationCredential.create({
-        data: {
-          company_id: companyId,
-          provider: 'TIKTOK_SHOP',
-          name: 'TikTok Shop & Tokopedia',
-          api_key: appKey.trim(),
-          api_secret: appSecret.trim(),
-          metadata: meta,
-          status: 'ACTIVE',
-        },
-      });
-    }
+    });
 
     return { success: true, message: 'Kredensial TikTok Shop & Tokopedia berhasil disimpan.' };
   }
 
   async generateAuthUrl(companyId: string) {
-    const cred = await this.prisma.integrationCredential.findFirst({
-      where: { company_id: companyId, provider: 'TIKTOK_SHOP' },
-    });
-
-    const meta = (cred?.metadata as any) || {};
-    const serviceId = meta.service_id || this.DEFAULT_SERVICE_ID;
+    const { tiktok } = await this.getTiktokConfig(companyId);
+    const serviceId = tiktok?.service_id || this.DEFAULT_SERVICE_ID;
     const state = Buffer.from(JSON.stringify({ companyId, ts: Date.now() })).toString('base64');
 
     const authUrl = `https://services.tiktokshop.com/open/authorize?service_id=${serviceId}&state=${encodeURIComponent(state)}`;
@@ -91,15 +88,13 @@ export class TiktokService {
   }
 
   async exchangeToken(companyId: string, authCode: string) {
-    const cred = await this.prisma.integrationCredential.findFirst({
-      where: { company_id: companyId, provider: 'TIKTOK_SHOP' },
-    });
+    const { tiktok } = await this.getTiktokConfig(companyId);
 
-    if (!cred || !cred.api_key || !cred.api_secret) {
+    if (!tiktok || !tiktok.app_key || !tiktok.app_secret) {
       throw new BadRequestException('App Key dan App Secret TikTok Shop belum dikonfigurasi.');
     }
 
-    const tokenUrl = `https://auth.tiktok-shops.com/api/v2/token/get?app_key=${encodeURIComponent(cred.api_key)}&app_secret=${encodeURIComponent(cred.api_secret)}&auth_code=${encodeURIComponent(authCode)}&grant_type=authorized_code`;
+    const tokenUrl = `https://auth.tiktok-shops.com/api/v2/token/get?app_key=${encodeURIComponent(tiktok.app_key)}&app_secret=${encodeURIComponent(tiktok.app_secret)}&auth_code=${encodeURIComponent(authCode)}&grant_type=authorized_code`;
 
     try {
       const res = await fetch(tokenUrl, { method: 'GET' });
@@ -110,23 +105,16 @@ export class TiktokService {
       }
 
       const data = json.data;
-      const meta = {
-        ...((cred.metadata as any) || {}),
+      await this.saveTiktokConfig(companyId, {
+        ...tiktok,
+        access_token: data.access_token,
+        refresh_token: data.refresh_token,
         shop_id: data.open_id || data.seller_name || 'CONNECTED',
         shop_name: data.seller_name || 'TikTok & Tokopedia Store',
-        refresh_token: data.refresh_token,
         connected_at: new Date().toISOString(),
-      };
-
-      await this.prisma.integrationCredential.update({
-        where: { id: cred.id },
-        data: {
-          access_token: data.access_token,
-          metadata: meta,
-        },
       });
 
-      return { success: true, shopName: meta.shop_name };
+      return { success: true, shopName: data.seller_name || 'TikTok & Tokopedia Store' };
     } catch (err: any) {
       this.logger.error('TikTok Token Exchange Error:', err);
       throw new BadRequestException(err.message || 'Gagal menghubungkan ke API TikTok Shop.');
@@ -134,26 +122,22 @@ export class TiktokService {
   }
 
   async syncOrdersAndFinance(companyId: string) {
-    const cred = await this.prisma.integrationCredential.findFirst({
-      where: { company_id: companyId, provider: 'TIKTOK_SHOP' },
-    });
+    const { tiktok } = await this.getTiktokConfig(companyId);
 
-    if (!cred || !cred.access_token) {
+    if (!tiktok || !tiktok.access_token) {
       throw new BadRequestException('Toko TikTok Shop / Tokopedia belum terhubung.');
     }
 
-    const meta = (cred.metadata as any) || {};
-    meta.last_synced_at = new Date().toISOString();
-
-    await this.prisma.integrationCredential.update({
-      where: { id: cred.id },
-      data: { metadata: meta },
+    const syncedAt = new Date().toISOString();
+    await this.saveTiktokConfig(companyId, {
+      ...tiktok,
+      last_synced_at: syncedAt,
     });
 
     return {
       success: true,
       message: 'Sinkronisasi pesanan & keuangan TikTok Shop / Tokopedia selesai dijalankan.',
-      syncedAt: meta.last_synced_at,
+      syncedAt,
     };
   }
 }
