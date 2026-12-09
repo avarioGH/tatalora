@@ -312,8 +312,8 @@ export class AccountingListener {
     const creditAccountId = await this.resolveAccount(
       tx,
       event.companyId,
-      ['4-1001', '4000'],
-      ['Pendapatan Penjualan POS', 'Sales Revenue'],
+      ['4-40000', '4-1001', '4000'],
+      ['Penjualan', 'Pendapatan Penjualan POS', 'Sales Revenue'],
       'Credit',
     );
 
@@ -323,7 +323,7 @@ export class AccountingListener {
     const arAccountId = await this.resolveAccount(
       tx,
       event.companyId,
-      ['1-1004', '1102', 'Piutang'],
+      ['1-10100', '1-1004', '1102', 'Piutang'],
       ['Piutang Usaha', 'Accounts Receivable']
     );
 
@@ -444,13 +444,13 @@ export class AccountingListener {
       const debitAccount = await this.resolveAccount(
         tx,
         event.companyId,
-        ['1-1300', '1300', '5-1000'],
+        ['1-10200', '1-1300', '1300', '5-50000', '5-1000'],
         ['Persediaan Barang', 'Inventory Asset', 'Pembelian'],
       );
       const creditAccount = await this.resolveAccount(
         tx,
         event.companyId,
-        ['2-1100', '2100'],
+        ['2-20100', '2-1100', '2100'],
         ['Hutang Usaha', 'Accounts Payable'],
       );
 
@@ -698,8 +698,8 @@ export class AccountingListener {
         const cogsAccount = await this.resolveAccount(
           tx,
           event.companyId,
-          ['5-1000', '5000'],
-          ['Harga Pokok Penjualan', 'COGS'],
+          ['5-50000', '5-1000', '5000'],
+          ['Beban Pokok Pendapatan', 'Harga Pokok Penjualan', 'COGS'],
         );
         debitAccount = cogsAccount;
         creditAccount = inventoryAsset;
@@ -733,8 +733,10 @@ export class AccountingListener {
         const lossAccount = await this.resolveAccount(
           tx,
           event.companyId,
-          ['6-2000', '6200'],
+          ['8-80100', '6-60216', '6-2000', '6200'],
           [
+            'Penyesuaian Persediaan',
+            'Pengeluaran Barang Rusak',
             'Beban Penyesuaian Persediaan',
             'Inventory Loss',
             'Beban Persediaan',
@@ -746,8 +748,8 @@ export class AccountingListener {
         const gainAccount = await this.resolveAccount(
           tx,
           event.companyId,
-          ['4-2000', '4200'],
-          ['Pendapatan Penyesuaian', 'Inventory Gain'],
+          ['8-80100', '4-2000', '4200'],
+          ['Penyesuaian Persediaan', 'Pendapatan Penyesuaian', 'Inventory Gain'],
         );
         debitAccount = inventoryAsset;
         creditAccount = gainAccount;
