@@ -170,13 +170,18 @@ export default function PosNewTransactionPage() {
       const checkoutResult = await PosAPI.checkout(payload)
       const _user = typeof window !== 'undefined' ? JSON.parse(localStorage.getItem('erp_user') || '{}') : {};
       
+      const resData = checkoutResult?.data || checkoutResult;
+      const serverTotal = Number(resData?.total_amount ?? total);
+      const serverTendered = Number(resData?.tendered_amount ?? (finalPaidAmount || serverTotal));
+      const serverChange = Number(resData?.change_due ?? Math.max(0, serverTendered - serverTotal));
+
       setReceiptData({
-        orderNumber: checkoutResult?.data?.order_number || checkoutResult?.order_number || ('POS-' + Date.now()),
+        orderNumber: resData?.order_number || ('POS-' + Date.now()),
         date: new Date(),
         items: cart.map((item) => ({ ...item })),
-        subtotal, tax: taxAmount, total,
-        paidAmount: finalPaidAmount || total,
-        change: Math.max(0, (finalPaidAmount || total) - total),
+        subtotal: serverTotal, tax: taxAmount, total: serverTotal,
+        paidAmount: serverTendered,
+        change: serverChange,
         paymentMethod: paymentMode === "Tunai" ? "CASH" : paymentMethod,
         cashierName: _user?.name || 'Kasir',
         warehouseName: _activeWh?.name || 'Pusat',

@@ -1790,24 +1790,307 @@ model SalesOrderItem {
 }
 
 model PosShift {
-  id           String    @id @default(uuid()) @db.Uuid
-  company_id   String    @db.Uuid
-  company      Company   @relation(fields: [company_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  warehouse_id String    @db.Uuid
-  warehouse    Warehouse @relation(fields: [warehouse_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  user_id      String    @db.Uuid
-  user         User      @relation("UserPosShifts", fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  id           String       @id @default(uuid()) @db.Uuid
+  company_id   String       @db.Uuid
+  company      Company      @relation(fields: [company_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  warehouse_id String       @db.Uuid
+  warehouse    Warehouse    @relation(fields: [warehouse_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  outlet_id    String?      @db.Uuid
+  outlet       PosOutlet?   @relation(fields: [outlet_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  terminal_id  String?      @db.Uuid
+  terminal     PosTerminal? @relation(fields: [terminal_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user_id      String       @db.Uuid
+  user         User         @relation("UserPosShifts", fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
-  start_time    DateTime  @default(now())
-  end_time      DateTime?
-  starting_cash Float
-  ending_cash   Float?
-  status        String // OPEN, CLOSED
+  start_time        DateTime  @default(now())
+  end_time          DateTime?
+  starting_cash     Decimal   @db.Decimal(15, 2)
+  ending_cash       Decimal?  @db.Decimal(15, 2)
+  status            String // OPEN, CLOSED
+  schedule_id       String?   @db.Uuid
+  attendance_id     String?   @db.Uuid
+  pic_assignment_id String?   @db.Uuid
+  closed_by         String?   @db.Uuid
+  closure_reason    String?
+  closing_notes     String?
+  handover_id       String?   @db.Uuid
 
   sales SalesOrder[]
 
   created_at DateTime @default(now())
   updated_at DateTime @updatedAt
+}
+
+model PosOutlet {
+  id              String    @id @default(uuid()) @db.Uuid
+  company_id      String    @db.Uuid
+  code            String
+  name            String
+  address         String?
+  phone           String?
+  email           String?
+  timezone        String    @default("Asia/Jakarta")
+  operating_hours Json?
+  warehouse_id    String    @db.Uuid
+  pic_user_id     String?   @db.Uuid
+  status          Boolean   @default(true)
+  created_at      DateTime  @default(now())
+  updated_at      DateTime  @updatedAt
+  deleted_at      DateTime?
+
+  terminals        PosTerminal[]
+  employees        PosOutletEmployee[]
+  shifts           PosShift[]
+  payment_mappings PosPaymentMapping[]
+  settings         PosSetting[]
+
+  @@unique([company_id, code])
+  @@index([company_id])
+}
+
+model PosTerminal {
+  id               String    @id @default(uuid()) @db.Uuid
+  company_id       String    @db.Uuid
+  outlet_id        String    @db.Uuid
+  outlet           PosOutlet @relation(fields: [outlet_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  code             String
+  name             String
+  terminal_type    String    @default("STANDARD") // STANDARD, MOBILE, KIOSK
+  warehouse_id     String?   @db.Uuid
+  session_policy   String    @default("SINGLE_ACTIVE") // SINGLE_ACTIVE, SHARED
+  status           Boolean   @default(true)
+  last_activity_at DateTime?
+  created_at       DateTime  @default(now())
+  updated_at       DateTime  @updatedAt
+  deleted_at       DateTime?
+
+  shifts   PosShift[]
+  settings PosSetting[]
+
+  @@unique([company_id, outlet_id, code])
+  @@index([company_id, outlet_id])
+}
+
+model PosOutletEmployee {
+  id         String    @id @default(uuid()) @db.Uuid
+  company_id String    @db.Uuid
+  outlet_id  String    @db.Uuid
+  outlet     PosOutlet @relation(fields: [outlet_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user_id    String    @db.Uuid
+  role_name  String    @default("CASHIER") // MANAGER, SUPERVISOR, CASHIER, SALESPERSON
+  is_pic     Boolean   @default(false)
+  status     Boolean   @default(true)
+  created_at DateTime  @default(now())
+  updated_at DateTime  @updatedAt
+
+  @@unique([outlet_id, user_id])
+  @@index([company_id, user_id])
+}
+
+model PosPaymentMapping {
+  id              String     @id @default(uuid()) @db.Uuid
+  company_id      String     @db.Uuid
+  outlet_id       String?    @db.Uuid
+  outlet          PosOutlet? @relation(fields: [outlet_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  payment_method  String // CASH, QRIS, EWALLET, DEBIT, CREDIT, BANK_TRANSFER
+  cash_account_id String     @db.Uuid
+  display_name    String?
+  is_enabled      Boolean    @default(true)
+  created_at      DateTime   @default(now())
+  updated_at      DateTime   @updatedAt
+
+  @@unique([company_id, outlet_id, payment_method])
+  @@index([company_id])
+}
+
+model PosSetting {
+  id          String       @id @default(uuid()) @db.Uuid
+  company_id  String       @db.Uuid
+  outlet_id   String?      @db.Uuid
+  outlet      PosOutlet?   @relation(fields: [outlet_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  terminal_id String?      @db.Uuid
+  terminal    PosTerminal? @relation(fields: [terminal_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  key         String
+  value       Json
+  updated_by  String?      @db.Uuid
+  created_at  DateTime     @default(now())
+  updated_at  DateTime     @updatedAt
+
+  @@unique([company_id, outlet_id, terminal_id, key])
+  @@index([company_id])
+}
+
+model PosPicAssignment {
+  id               String    @id @default(uuid()) @db.Uuid
+  company_id       String    @db.Uuid
+  outlet_id        String    @db.Uuid
+  terminal_id      String?   @db.Uuid
+  user_id          String    @db.Uuid
+  assignment_scope String    @default("OUTLET") // OUTLET, SHIFT, TERMINAL, APPROVAL
+  assignment_type  String    @default("PRIMARY") // PRIMARY, BACKUP, ACTING, TEMPORARY
+  effective_start  DateTime
+  effective_end    DateTime?
+  responsibilities Json?
+  assigned_by      String    @db.Uuid
+  status           String    @default("ACTIVE") // ACTIVE, EXPIRED, CANCELLED
+  notes            String?
+  created_at       DateTime  @default(now())
+  updated_at       DateTime  @updatedAt
+
+  @@index([company_id, outlet_id, status])
+}
+
+model PosWorkShiftTemplate {
+  id            String   @id @default(uuid()) @db.Uuid
+  company_id    String   @db.Uuid
+  outlet_id     String?  @db.Uuid
+  name          String
+  start_time    String // HH:mm
+  end_time      String // HH:mm
+  break_minutes Int      @default(0)
+  is_overnight  Boolean  @default(false)
+  color         String   @default("#4f46e5")
+  status        Boolean  @default(true)
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+
+  @@index([company_id])
+}
+
+model PosWorkSchedule {
+  id           String    @id @default(uuid()) @db.Uuid
+  company_id   String    @db.Uuid
+  outlet_id    String    @db.Uuid
+  user_id      String    @db.Uuid
+  template_id  String?   @db.Uuid
+  shift_date   DateTime
+  start_at     DateTime
+  end_at       DateTime
+  status       String    @default("DRAFT") // DRAFT, PUBLISHED, CANCELLED, COMPLETED
+  notes        String?
+  published_by String?   @db.Uuid
+  published_at DateTime?
+  created_at   DateTime  @default(now())
+  updated_at   DateTime  @updatedAt
+
+  @@index([company_id, outlet_id, shift_date])
+  @@index([company_id, user_id, start_at, end_at])
+}
+
+model PosAttendanceSession {
+  id             String    @id @default(uuid()) @db.Uuid
+  company_id     String    @db.Uuid
+  outlet_id      String    @db.Uuid
+  user_id        String    @db.Uuid
+  schedule_id    String?   @db.Uuid
+  clock_in_at    DateTime  @default(now())
+  clock_out_at   DateTime?
+  break_start_at DateTime?
+  break_end_at   DateTime?
+  status         String    @default("CLOCKED_IN") // CLOCKED_IN, ON_BREAK, CLOCKED_OUT
+  notes          String?
+  created_at     DateTime  @default(now())
+  updated_at     DateTime  @updatedAt
+
+  @@index([company_id, user_id, status])
+}
+
+model PosHandover {
+  id                String    @id @default(uuid()) @db.Uuid
+  company_id        String    @db.Uuid
+  outlet_id         String    @db.Uuid
+  terminal_id       String?   @db.Uuid
+  handover_type     String // PIC, CASHIER
+  from_user_id      String    @db.Uuid
+  to_user_id        String    @db.Uuid
+  outgoing_shift_id String?   @db.Uuid
+  incoming_shift_id String?   @db.Uuid
+  reason            String?
+  notes             String?
+  status            String    @default("REQUESTED") // REQUESTED, PENDING_ACCEPTANCE, PENDING_APPROVAL, AWAITING_OUTGOING_CLOSURE, AWAITING_INCOMING_OPENING, COMPLETED, REJECTED, CANCELLED
+  approved_by       String?   @db.Uuid
+  expires_at        DateTime?
+  completed_at      DateTime?
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+
+  @@index([company_id, outlet_id, status])
+}
+
+model PosApprovalRequest {
+  id             String    @id @default(uuid()) @db.Uuid
+  company_id     String    @db.Uuid
+  outlet_id      String?   @db.Uuid
+  request_type   String // ATTENDANCE_CORRECTION, SHIFT_SWAP, PIC_HANDOVER, SESSION_EXCEPTION
+  target_id      String    @db.Uuid
+  requester_id   String    @db.Uuid
+  approver_id    String?   @db.Uuid
+  reason         String
+  payload        Json?
+  status         String    @default("PENDING") // PENDING, APPROVED, REJECTED
+  decision_notes String?
+  decided_at     DateTime?
+  created_at     DateTime  @default(now())
+  updated_at     DateTime  @updatedAt
+
+  @@index([company_id, status])
+}
+
+model PosEmployeeAvailability {
+  id                String    @id @default(uuid()) @db.Uuid
+  company_id        String    @db.Uuid
+  user_id           String    @db.Uuid
+  day_of_week       Int? // 0-6 (Sun-Sat) for recurring; null for specific_date
+  specific_date     DateTime?
+  start_time        String // HH:mm
+  end_time          String // HH:mm
+  availability_type String // PREFERRED, UNAVAILABLE, REST_DAY
+  effective_start   DateTime?
+  effective_end     DateTime?
+  notes             String?
+  created_at        DateTime  @default(now())
+  updated_at        DateTime  @updatedAt
+
+  @@index([company_id, user_id])
+}
+
+model PosLeaveRequest {
+  id          String   @id @default(uuid()) @db.Uuid
+  company_id  String   @db.Uuid
+  outlet_id   String?  @db.Uuid
+  user_id     String   @db.Uuid
+  leave_type  String // ANNUAL, SICK, PERSONAL, UNPAID, OTHER
+  start_at    DateTime
+  end_at      DateTime
+  is_full_day Boolean  @default(true)
+  reason      String
+  status      String   @default("PENDING") // PENDING, APPROVED, REJECTED, CANCELLED
+  approval_id String?  @db.Uuid
+  created_at  DateTime @default(now())
+  updated_at  DateTime @updatedAt
+
+  @@index([company_id, user_id, status])
+}
+
+model PosShiftSwapRequest {
+  id                 String    @id @default(uuid()) @db.Uuid
+  company_id         String    @db.Uuid
+  outlet_id          String    @db.Uuid
+  requester_id       String    @db.Uuid
+  replacement_id     String    @db.Uuid
+  source_schedule_id String    @db.Uuid
+  target_schedule_id String?   @db.Uuid // Required for EXCHANGE, null for COVER
+  swap_type          String // EXCHANGE, COVER
+  reason             String
+  status             String    @default("PENDING_ACCEPTANCE") // PENDING_ACCEPTANCE, PENDING_APPROVAL, COMPLETED, REJECTED, CANCELLED
+  approval_id        String?   @db.Uuid
+  completed_at       DateTime?
+  created_at         DateTime  @default(now())
+  updated_at         DateTime  @updatedAt
+
+  @@index([company_id, outlet_id, status])
+  @@index([company_id, requester_id])
+  @@index([company_id, replacement_id])
 }
 
 model AiChatHistory {
