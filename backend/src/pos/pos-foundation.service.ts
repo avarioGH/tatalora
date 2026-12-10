@@ -6,6 +6,12 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  POS_POLICY_PRESETS,
+  POS_POLICY_REGISTRY,
+  PolicyPresetName,
+  PolicyScope,
+} from './pos-policy.registry';
+import {
   AssignOutletEmployeeDto,
   CreateOutletDto,
   CreateTerminalDto,
@@ -287,6 +293,43 @@ export class PosFoundationService {
   }
 
   // ==================== SETTINGS INHERITANCE ====================
+  getPolicyDefinitions() {
+    return Object.values(POS_POLICY_REGISTRY);
+  }
+
+  private validatePolicyValue(key: string, value: unknown, scope: PolicyScope) {
+    const def = POS_POLICY_REGISTRY[key];
+    if (!def) {
+      throw new BadRequestException(`Unsupported POS policy key: "${key}".`);
+    }
+    if (!def.allowedScopes.includes(scope)) {
+      throw new BadRequestException(
+        `Policy "${key}" cannot be configured at ${scope} scope.`,
+      );
+    }
+    if (def.dataType === 'boolean' && typeof value !== 'boolean') {
+      throw new BadRequestException(`Policy "${key}" requires a boolean value.`);
+    }
+    if (def.dataType === 'number') {
+      if (typeof value !== 'number' || Number.isNaN(value)) {
+        throw new BadRequestException(`Policy "${key}" requires a numeric value.`);
+      }
+      if (def.min !== undefined && value < def.min) {
+        throw new BadRequestException(`Policy "${key}" must be >= ${def.min}.`);
+      }
+      if (def.max !== undefined && value > def.max) {
+        throw new BadRequestException(`Policy "${key}" must be <= ${def.max}.`);
+      }
+    }
+    if (def.dataType === 'enum') {
+      if (typeof value !== 'string' || !def.enumValues?.includes(value)) {
+        throw new BadRequestException(
+          `Policy "${key}" must be one of: ${def.enumValues?.join(', ')}.`,
+        );
+      }
+    }
+  }
+
   async getEffectiveSettings(
     companyId: string,
     outletId?: string,
@@ -303,21 +346,49 @@ export class PosFoundationService {
       },
     });
 
-    const resolved: Record<string, { value: unknown; scope: string }> = {};
+    const resolved: Record<
+      string,
+      { value: unknown; scope: string; defaultValue?: unknown; overridden?: boolean }
+    > = {};
+
+    for (const def of Object.values(POS_POLICY_REGISTRY)) {
+      resolved[def.key] = {
+        value: def.defaultValue,
+        defaultValue: def.defaultValue,
+        scope: 'DEFAULT',
+        overridden: false,
+      };
+    }
+
     // Apply in precedence order: ORG -> OUTLET -> TERMINAL
     for (const r of rows.filter((x) => !x.outlet_id && !x.terminal_id)) {
-      resolved[r.key] = { value: r.value, scope: 'ORGANIZATION' };
+      resolved[r.key] = {
+        ...resolved[r.key],
+        value: r.value,
+        scope: 'ORGANIZATION',
+        overridden: true,
+      };
     }
     if (outletId) {
       for (const r of rows.filter(
         (x) => x.outlet_id === outletId && !x.terminal_id,
       )) {
-        resolved[r.key] = { value: r.value, scope: 'OUTLET' };
+        resolved[r.key] = {
+          ...resolved[r.key],
+          value: r.value,
+          scope: 'OUTLET',
+          overridden: true,
+        };
       }
     }
     if (terminalId) {
       for (const r of rows.filter((x) => x.terminal_id === terminalId)) {
-        resolved[r.key] = { value: r.value, scope: 'TERMINAL' };
+        resolved[r.key] = {
+          ...resolved[r.key],
+          value: r.value,
+          scope: 'TERMINAL',
+          overridden: true,
+        };
       }
     }
     return resolved;
@@ -328,6 +399,13 @@ export class PosFoundationService {
     userId: string,
     dto: UpsertPosSettingDto,
   ) {
+    const scope: PolicyScope = dto.terminal_id
+      ? 'TERMINAL'
+      : dto.outlet_id
+        ? 'OUTLET'
+        : 'ORGANIZATION';
+    this.validatePolicyValue(dto.key, dto.value, scope);
+
     const existing = await this.prisma.posSetting.findFirst({
       where: {
         company_id: companyId,
@@ -354,6 +432,59 @@ export class PosFoundationService {
         updated_by: userId,
       },
     });
+  }
+
+  async resetSetting(
+    companyId: string,
+    key: string,
+    outletId?: string,
+    terminalId?: string,
+  ) {
+    return this.prisma.posSetting.deleteMany({
+      where: {
+        company_id: companyId,
+        outlet_id: outletId ?? null,
+        terminal_id: terminalId ?? null,
+        key,
+      },
+    });
+  }
+
+  async previewPreset(
+    companyId: string,
+    presetName: PolicyPresetName,
+    outletId?: string,
+  ) {
+    const preset = POS_POLICY_PRESETS[presetName];
+    if (!preset) {
+      throw new BadRequestException(`Unknown preset: ${presetName}`);
+    }
+    const current = await this.getEffectiveSettings(companyId, outletId);
+    return Object.entries(preset).map(([key, proposedValue]) => ({
+      key,
+      currentValue: current[key]?.value,
+      proposedValue,
+    }));
+  }
+
+  async applyPreset(
+    companyId: string,
+    userId: string,
+    presetName: PolicyPresetName,
+    outletId?: string,
+  ) {
+    const preset = POS_POLICY_PRESETS[presetName];
+    if (!preset) {
+      throw new BadRequestException(`Unknown preset: ${presetName}`);
+    }
+    for (const [key, value] of Object.entries(preset)) {
+      await this.upsertSetting(companyId, userId, {
+        outlet_id: outletId,
+        key,
+        value,
+      });
+    }
+    return this.getEffectiveSettings(companyId, outletId);
   }
 
   // ==================== POS OVERVIEW ====================
@@ -413,5 +544,61 @@ export class PosFoundationService {
       todaySalesTotal: todaySalesAgg._sum.total_amount ?? 0,
       recentTransactions,
     };
+  }
+
+  // ==================== PHASE 7: PROMOTIONS & LOYALTY ====================
+  async listPromotions(companyId: string) {
+    return this.prisma.posPromotion.findMany({
+      where: { company_id: companyId, is_active: true },
+      orderBy: { created_at: 'desc' },
+    });
+  }
+
+  async createPromotion(
+    companyId: string,
+    dto: {
+      outlet_id?: string;
+      code: string;
+      name: string;
+      discount_type: 'PERCENT' | 'FIXED';
+      discount_value: number;
+      min_purchase?: number;
+    },
+  ) {
+    return this.prisma.posPromotion.create({
+      data: {
+        company_id: companyId,
+        outlet_id: dto.outlet_id,
+        code: dto.code,
+        name: dto.name,
+        discount_type: dto.discount_type,
+        discount_value: dto.discount_value,
+        min_purchase: dto.min_purchase ?? 0,
+      },
+    });
+  }
+
+  async getCustomerLoyalty(companyId: string, customerId: string) {
+    const txs = await this.prisma.posLoyaltyTransaction.findMany({
+      where: { company_id: companyId, customer_id: customerId },
+      orderBy: { created_at: 'desc' },
+    });
+    const balance = txs.reduce((sum, t) => sum + t.points_delta, 0);
+    return { customerId, balance, transactions: txs };
+  }
+
+  async recordLoyaltyPoints(
+    companyId: string,
+    dto: { customer_id: string; sales_order_id?: string; points_delta: number; reason: string },
+  ) {
+    return this.prisma.posLoyaltyTransaction.create({
+      data: {
+        company_id: companyId,
+        customer_id: dto.customer_id,
+        sales_order_id: dto.sales_order_id,
+        points_delta: dto.points_delta,
+        reason: dto.reason,
+      },
+    });
   }
 }

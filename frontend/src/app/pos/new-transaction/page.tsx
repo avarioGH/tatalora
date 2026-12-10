@@ -40,13 +40,31 @@ export default function PosNewTransactionPage() {
   const [customers, setCustomers] = useState<any[]>([])
   const [selectedCustomerId, setSelectedCustomerId] = useState("")
 
-  // Cart & Math
+  // Cart & Math (controlled by POS Settings)
   const [cart, setCart] = useState<CartItem[]>([])
-  const [isTaxEnabled, setIsTaxEnabled] = useState(true)
+  const [isTaxEnabled, setIsTaxEnabled] = useState(false)
+  const [taxRate, setTaxRate] = useState(0.11)
+  const [businessProfile, setBusinessProfile] = useState<"RETAIL" | "FNB">("RETAIL")
+  const [serviceFeeEnabled, setServiceFeeEnabled] = useState(false)
+  const [serviceFeePercent, setServiceFeePercent] = useState(0)
+
+  useEffect(() => {
+    api.get("/pos/settings").then((res) => {
+      const s = res.data?.data || res.data || {}
+      const profile = s.business_profile?.value === "FNB" ? "FNB" : "RETAIL"
+      setBusinessProfile(profile)
+      setIsTaxEnabled(s.tax_enabled?.value === true)
+      const ratePct = Number(s.tax_rate_percent?.value ?? (profile === "FNB" ? 10 : 11))
+      setTaxRate(ratePct / 100)
+      setServiceFeeEnabled(s.service_fee_enabled?.value === true)
+      setServiceFeePercent(Number(s.service_fee_percent?.value ?? 0))
+    }).catch(() => {})
+  }, [])
+
   const subtotal = cart.reduce((sum, item) => sum + item.price * item.qty, 0)
-  const taxRate = 0.11
   const taxAmount = isTaxEnabled ? subtotal * taxRate : 0
-  const total = subtotal + taxAmount
+  const serviceFeeAmount = serviceFeeEnabled ? subtotal * (serviceFeePercent / 100) : 0
+  const total = subtotal + taxAmount + serviceFeeAmount
 
   // Payment Pane
   const [paymentMode, setPaymentMode] = useState("Tunai")
@@ -422,13 +440,20 @@ export default function PosNewTransactionPage() {
             <span className="text-muted-foreground">Subtotal</span>
             <span className="font-semibold">{formatIDR(subtotal)}</span>
           </div>
-          <div className="flex justify-between cursor-pointer group" onClick={() => setIsTaxEnabled(!isTaxEnabled)}>
-            <span className="text-muted-foreground group-hover:text-foreground transition-colors flex items-center gap-2">
-              PPN (11%)
-              {!isTaxEnabled && <Badge variant="secondary" className="h-4 text-[9px]">OFF</Badge>}
-            </span>
-            <span className={`font-semibold ${!isTaxEnabled ? 'line-through opacity-50' : ''}`}>{formatIDR(taxAmount)}</span>
-          </div>
+          {isTaxEnabled && (
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">
+                {businessProfile === "FNB" ? `PBJT (${Math.round(taxRate * 100)}%)` : `PPN (${Math.round(taxRate * 100)}%)`}
+              </span>
+              <span className="font-semibold">{formatIDR(taxAmount)}</span>
+            </div>
+          )}
+          {serviceFeeEnabled && (
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Service Fee ({serviceFeePercent}%)</span>
+              <span className="font-semibold">{formatIDR(serviceFeeAmount)}</span>
+            </div>
+          )}
           <div className="flex justify-between text-base pt-2">
             <span className="font-bold">Total</span>
             <span className="font-bold text-indigo-600">{formatIDR(total)}</span>

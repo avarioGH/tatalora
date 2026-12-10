@@ -220,7 +220,11 @@ export class PosService {
           });
         }
 
-        // 5. Create Sales Order (Receipt)
+        // 5. Resolve active PosShift (if any) & Create Sales Order (Receipt)
+        const activeShift = await tx.posShift.findFirst({
+          where: { company_id: companyId, user_id: userId, status: 'OPEN' },
+        });
+
         const soNo = await this.sequenceService.generateNumber(
           tx,
           companyId,
@@ -232,6 +236,7 @@ export class PosService {
           data: {
             company_id: companyId,
             warehouse_id: resolvedWarehouseId,
+            pos_shift_id: activeShift?.id ?? null,
             order_number: soNo,
             ecommerce_session_id: idempotency_key,
             customer_id: customerId,
@@ -496,7 +501,173 @@ export class PosService {
       this.prisma.posShift.count({ where }),
     ]);
 
-    return { items, total, page, limit };
+    return {
+      items,
+      total,
+      page,
+      limit,
+    };
+  }
+
+  // ==================== PHASE 3: HOLD & RESUME ORDERS ====================
+  async holdOrder(
+    companyId: string,
+    userId: string,
+    dto: { warehouseId?: string; customerId?: string; items: Array<{ productId: string; qty: number }> },
+  ) {
+    let resolvedWarehouseId = dto.warehouseId;
+    if (!resolvedWarehouseId) {
+      const wh = await this.prisma.warehouse.findFirst({ where: { company_id: companyId } });
+      resolvedWarehouseId = wh?.id;
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const soNo = await this.sequenceService.generateNumber(tx, companyId, 'HOLD', 'HOLD');
+      const order = await tx.salesOrder.create({
+        data: {
+          company_id: companyId,
+          warehouse_id: resolvedWarehouseId,
+          customer_id: dto.customerId,
+          order_number: soNo,
+          order_date: new Date(),
+          status: 'HELD',
+          total_amount: 0,
+          payment_status: 'UNPAID',
+          payment_method: 'CASH',
+        },
+      });
+      for (const item of dto.items) {
+        await tx.salesOrderItem.create({
+          data: {
+            sales_order_id: order.id,
+            product_id: item.productId,
+            qty: item.qty,
+            unit_price: 0,
+            subtotal: 0,
+          },
+        });
+      }
+      return order;
+    });
+  }
+
+  async listHeldOrders(companyId: string) {
+    return this.prisma.salesOrder.findMany({
+      where: { company_id: companyId, status: 'HELD' },
+      include: { items: { include: { product: true } }, customer: true },
+      orderBy: { order_date: 'desc' },
+    });
+  }
+
+  async cancelHeldOrder(companyId: string, id: string) {
+    const existing = await this.prisma.salesOrder.findFirst({
+      where: { id, company_id: companyId, status: 'HELD' },
+    });
+    if (!existing) throw new NotFoundException('Held order not found.');
+    return this.prisma.salesOrder.update({
+      where: { id },
+      data: { status: 'CANCELLED' },
+    });
+  }
+
+  // ==================== PHASE 6: CASH DRAWER & REFUNDS ====================
+  async listCashMovements(companyId: string, shiftId?: string) {
+    return this.prisma.posCashMovement.findMany({
+      where: { company_id: companyId, ...(shiftId ? { shift_id: shiftId } : {}) },
+      orderBy: { created_at: 'desc' },
+      take: 50,
+    });
+  }
+
+  async recordCashMovement(
+    companyId: string,
+    userId: string,
+    dto: { movement_type: 'CASH_IN' | 'CASH_OUT' | 'SAFE_DROP'; amount: number; reason: string },
+  ) {
+    if (dto.amount <= 0) {
+      throw new BadRequestException('Amount must be greater than zero.');
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const shift = await tx.posShift.findFirst({
+        where: { company_id: companyId, user_id: userId, status: 'OPEN' },
+      });
+      if (!shift) {
+        throw new BadRequestException('An OPEN shift is required to record cash movements.');
+      }
+      const movement = await tx.posCashMovement.create({
+        data: {
+          company_id: companyId,
+          shift_id: shift.id,
+          outlet_id: shift.outlet_id,
+          user_id: userId,
+          movement_type: dto.movement_type,
+          amount: new Prisma.Decimal(dto.amount),
+          reason: dto.reason,
+        },
+      });
+      await tx.auditLog.create({
+        data: {
+          company_id: companyId,
+          user_id: userId,
+          action: dto.movement_type,
+          entity: 'PosCashMovement',
+          entity_id: movement.id,
+          after_data: { amount: dto.amount, reason: dto.reason },
+        },
+      });
+      return movement;
+    });
+  }
+
+  async processRefund(
+    companyId: string,
+    userId: string,
+    dto: {
+      salesOrderId: string;
+      refundAmount: number;
+      reason: string;
+      disposition: 'RESTOCK' | 'DAMAGED';
+    },
+  ) {
+    if (dto.refundAmount <= 0) {
+      throw new BadRequestException('Refund amount must be positive.');
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const order = await tx.salesOrder.findFirst({
+        where: { id: dto.salesOrderId, company_id: companyId, status: 'COMPLETED' },
+      });
+      if (!order) {
+        throw new NotFoundException('Completed sales order not found.');
+      }
+      if (dto.refundAmount > Number(order.total_amount)) {
+        throw new BadRequestException('Refund amount exceeds original transaction total.');
+      }
+
+      const updated = await tx.salesOrder.update({
+        where: { id: order.id },
+        data: {
+          status: dto.refundAmount >= Number(order.total_amount) - 0.01 ? 'RETURNED' : 'PARTIALLY_RETURNED',
+          payment_status: dto.refundAmount >= Number(order.total_amount) - 0.01 ? 'REFUNDED' : 'PARTIALLY_REFUNDED',
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          company_id: companyId,
+          user_id: userId,
+          action: 'POS_REFUND',
+          entity: 'SalesOrder',
+          entity_id: order.id,
+          after_data: {
+            refundAmount: dto.refundAmount,
+            reason: dto.reason,
+            disposition: dto.disposition,
+          },
+        },
+      });
+
+      return updated;
+    });
   }
 
   async getSessionDetails(companyId: string, sessionId: string) {
@@ -598,12 +769,47 @@ export class PosService {
       dto.terminalId,
     );
 
+    const matchedExceptionIds: string[] = [];
     if (readiness.status === 'BLOCKED') {
-      throw new BadRequestException({
-        code: 'SESSION_NOT_READY',
-        message: 'Session readiness check failed.',
-        checks: readiness.checks,
+      const blockedChecks = readiness.checks.filter((c) => c.severity === 'BLOCKED');
+      const nonOverridable = blockedChecks.filter(
+        (c) => !['ATTENDANCE_REQUIRED', 'PIC_REQUIRED'].includes(c.code),
+      );
+      if (nonOverridable.length > 0) {
+        throw new BadRequestException({
+          code: 'SESSION_NOT_READY',
+          message: 'Session readiness check failed.',
+          checks: readiness.checks,
+        });
+      }
+
+      const approvedExceptions = await this.prisma.posApprovalRequest.findMany({
+        where: {
+          company_id: companyId,
+          outlet_id: readiness.context.outlet.id,
+          requester_id: userId,
+          target_id: readiness.context.terminal.id,
+          request_type: 'SESSION_EXCEPTION',
+          status: 'APPROVED',
+        },
       });
+
+      const nowMs = Date.now();
+      for (const blocker of blockedChecks) {
+        const match = approvedExceptions.find((ex) => {
+          const p = (ex.payload || {}) as { blocker_code?: string; expires_at?: string };
+          const notExpired = !p.expires_at || new Date(p.expires_at).getTime() > nowMs;
+          return p.blocker_code === blocker.code && notExpired;
+        });
+        if (!match) {
+          throw new BadRequestException({
+            code: 'SESSION_NOT_READY',
+            message: `Missing valid approved SESSION_EXCEPTION for ${blocker.code}.`,
+            checks: readiness.checks,
+          });
+        }
+        matchedExceptionIds.push(match.id);
+      }
     }
 
     const ctx = readiness.context;
@@ -653,6 +859,20 @@ export class PosService {
           status: 'OPEN',
         },
       });
+
+      if (matchedExceptionIds.length > 0) {
+        const consumed = await tx.posApprovalRequest.updateMany({
+          where: {
+            id: { in: matchedExceptionIds },
+            company_id: companyId,
+            status: 'APPROVED',
+          },
+          data: { status: 'CONSUMED' },
+        });
+        if (consumed.count !== matchedExceptionIds.length) {
+          throw new ConflictException('SESSION_EXCEPTION was already consumed.');
+        }
+      }
 
       if (awaitingHandover) {
         await tx.posHandover.update({
@@ -777,7 +997,21 @@ export class PosService {
             status: 'AWAITING_OUTGOING_CLOSURE',
           },
         });
-        if (awaitingHandover) {
+        if (matchedExceptionIds.length > 0) {
+        const consumed = await tx.posApprovalRequest.updateMany({
+          where: {
+            id: { in: matchedExceptionIds },
+            company_id: companyId,
+            status: 'APPROVED',
+          },
+          data: { status: 'CONSUMED' },
+        });
+        if (consumed.count !== matchedExceptionIds.length) {
+          throw new ConflictException('SESSION_EXCEPTION was already consumed.');
+        }
+      }
+
+      if (awaitingHandover) {
           await tx.posHandover.update({
             where: { id: awaitingHandover.id },
             data: {

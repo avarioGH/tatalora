@@ -945,8 +945,17 @@ export class PosWorkforceService {
   async requestSessionException(
     companyId: string,
     userId: string,
-    dto: { outlet_id: string; target_id: string; reason: string },
+    dto: {
+      outlet_id: string;
+      target_id: string;
+      blocker_code: 'ATTENDANCE_REQUIRED' | 'PIC_REQUIRED';
+      reason: string;
+      expires_in_minutes?: number;
+    },
   ) {
+    const expiresAt = new Date(
+      Date.now() + Math.min(480, Math.max(5, dto.expires_in_minutes ?? 120)) * 60000,
+    );
     return this.prisma.posApprovalRequest.create({
       data: {
         company_id: companyId,
@@ -955,6 +964,10 @@ export class PosWorkforceService {
         target_id: dto.target_id,
         requester_id: userId,
         reason: dto.reason,
+        payload: {
+          blocker_code: dto.blocker_code,
+          expires_at: expiresAt.toISOString(),
+        },
       },
     });
   }

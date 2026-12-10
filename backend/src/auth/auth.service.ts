@@ -13,6 +13,61 @@ export class AuthService {
     private jwtService: JwtService,
   ) {}
 
+  private async seedDefaultCompanyAccounts(
+    companyId: string,
+    businessProfile: 'RETAIL' | 'FNB' = 'RETAIL',
+  ) {
+    try {
+      const defaultCoas = [
+        { code: '1101', name: 'Kas', type: 'Asset' },
+        { code: '1102', name: 'Bank', type: 'Asset' },
+        { code: '1103', name: 'Piutang Usaha', type: 'Asset' },
+        { code: '1104', name: 'Persediaan Barang', type: 'Asset' },
+        { code: '2101', name: 'Hutang Usaha', type: 'Liability' },
+        { code: '2102', name: 'Hutang Pajak (PPN/PBJT)', type: 'Liability' },
+        { code: '4101', name: 'Pendapatan Penjualan', type: 'Revenue' },
+        { code: '5101', name: 'Harga Pokok Penjualan', type: 'Expense' },
+      ];
+      for (const coa of defaultCoas) {
+        await this.prisma.chartOfAccount.upsert({
+          where: { company_id_code: { company_id: companyId, code: coa.code } },
+          create: { company_id: companyId, code: coa.code, name: coa.name, type: coa.type },
+          update: {},
+        });
+      }
+
+      const kasCoa = await this.prisma.chartOfAccount.findFirst({
+        where: { company_id: companyId, code: '1101' },
+      });
+      await this.prisma.cashAccount.upsert({
+        where: { company_id_code: { company_id: companyId, code: 'KAS-01' } },
+        create: {
+          company_id: companyId,
+          code: 'KAS-01',
+          name: 'Kas Utama',
+          account_type: 'Cash',
+          chart_of_account_id: kasCoa?.id,
+          status: true,
+        },
+        update: {},
+      });
+
+      await this.prisma.posSetting.createMany({
+        data: [
+          { company_id: companyId, key: 'business_profile', value: businessProfile },
+          {
+            company_id: companyId,
+            key: 'tax_rate_percent',
+            value: businessProfile === 'FNB' ? 10 : 11,
+          },
+        ],
+        skipDuplicates: true,
+      });
+    } catch {
+      // Non-blocking seed fallback
+    }
+  }
+
   async validateUser(identifier: string, pass: string): Promise<any> {
     const cleanId = (identifier || '').trim();
     const user = await this.prisma.user.findFirst({
@@ -110,6 +165,7 @@ export class AuthService {
           description: 'Company Owner & Administrator',
         },
       });
+      await this.seedDefaultCompanyAccounts(newCompany.id, 'RETAIL');
 
       const defaultWarehouse = await this.prisma.warehouse.create({
         data: {
@@ -200,6 +256,10 @@ export class AuthService {
         description: 'Company Owner & Administrator',
       },
     });
+    await this.seedDefaultCompanyAccounts(
+      newCompany.id,
+      data.business_profile === 'FNB' ? 'FNB' : 'RETAIL',
+    );
 
     const defaultWarehouse = await this.prisma.warehouse.create({
       data: {

@@ -9,6 +9,7 @@ import { ArrowLeft, Loader2, Lock, User, Building, Mail, Phone, Eye, EyeOff } fr
 export default function RegisterPage() {
   const router = useRouter()
   const [formData, setFormData] = useState({
+    business_profile: "RETAIL" as "RETAIL" | "FNB",
     name: "",
     email: "",
     phone: "",
@@ -191,6 +192,38 @@ export default function RegisterPage() {
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                Jenis Bisnis (Pilihan Pertama)
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setFormData({ ...formData, business_profile: "FNB" })}
+                  className={`p-3 rounded-xl border text-left transition-all ${
+                    formData.business_profile === "FNB"
+                      ? "border-blue-600 bg-blue-50/70 ring-2 ring-blue-600/20"
+                      : "border-slate-200 bg-white hover:bg-slate-50"
+                  }`}
+                >
+                  <div className="text-sm font-semibold text-slate-900">Food &amp; Beverages</div>
+                  <div className="text-[11px] text-slate-500">Resto, Kafe, PBJT 10%</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFormData({ ...formData, business_profile: "RETAIL" })}
+                  className={`p-3 rounded-xl border text-left transition-all ${
+                    formData.business_profile === "RETAIL"
+                      ? "border-blue-600 bg-blue-50/70 ring-2 ring-blue-600/20"
+                      : "border-slate-200 bg-white hover:bg-slate-50"
+                  }`}
+                >
+                  <div className="text-sm font-semibold text-slate-900">Ritel (Retail)</div>
+                  <div className="text-[11px] text-slate-500">Minimarket, Toko, PPN</div>
+                </button>
+              </div>
+            </div>
+
             <div>
               <label className="block text-xs font-bold text-slate-700 mb-1.5">
                 Nama Lengkap

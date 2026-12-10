@@ -35,11 +35,14 @@ describe('PosFoundationService (Phase 1)', () => {
         create: jest.fn().mockImplementation((args) => Promise.resolve({ id: 'pm-1', ...args.data })),
       },
       posSetting: {
+        findFirst: jest.fn().mockResolvedValue(null),
         findMany: jest.fn().mockResolvedValue([
           { outlet_id: null, terminal_id: null, key: 'allow_negative_stock', value: false },
           { outlet_id: outletId, terminal_id: null, key: 'allow_negative_stock', value: true },
           { outlet_id: outletId, terminal_id: terminalId, key: 'receipt_paper_size', value: '58mm' },
         ]),
+        create: jest.fn().mockImplementation((args) => Promise.resolve({ id: 'set-1', ...args.data })),
+        deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
     };
     service = new PosFoundationService(mockPrisma);
@@ -84,7 +87,40 @@ describe('PosFoundationService (Phase 1)', () => {
 
   it('resolves settings with ORG -> OUTLET -> TERMINAL precedence', async () => {
     const effective = await service.getEffectiveSettings(companyId, outletId, terminalId);
-    expect(effective.allow_negative_stock).toEqual({ value: true, scope: 'OUTLET' });
-    expect(effective.receipt_paper_size).toEqual({ value: '58mm', scope: 'TERMINAL' });
+    expect(effective.allow_negative_stock).toEqual({
+      value: true,
+      defaultValue: false,
+      scope: 'OUTLET',
+      overridden: true,
+    });
+    expect(effective.receipt_paper_size).toEqual({
+      value: '58mm',
+      defaultValue: '80mm',
+      scope: 'TERMINAL',
+      overridden: true,
+    });
+  });
+
+  it('rejects unknown policy keys and invalid policy types', async () => {
+    await expect(
+      service.upsertSetting(companyId, 'u-1', { key: 'unknown_key', value: true }),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      service.upsertSetting(companyId, 'u-1', { key: 'allow_negative_stock', value: 'yes' }),
+    ).rejects.toThrow(BadRequestException);
+
+    await expect(
+      service.upsertSetting(companyId, 'u-1', { key: 'reservation_expiry_minutes', value: 1 }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('previews presets without mutating settings and resets overrides', async () => {
+    const preview = await service.previewPreset(companyId, 'ENTERPRISE', outletId);
+    expect(preview.some((p) => p.key === 'require_active_pic' && p.proposedValue === true)).toBe(true);
+    expect(mockPrisma.posSetting.create).not.toHaveBeenCalled();
+
+    const reset = await service.resetSetting(companyId, 'allow_negative_stock', outletId);
+    expect(reset.count).toBe(1);
   });
 });

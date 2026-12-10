@@ -10,6 +10,7 @@ import {
   Query,
   Patch,
   Param,
+  Delete,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PosService } from './pos.service';
@@ -70,6 +71,67 @@ export class PosController {
   }
 
   @Permissions('pos.view')
+  @Get('hold-orders')
+  async listHeldOrders(@Request() req) {
+    const companyId = req.user.company_id || req.user.companyId;
+    return this.posService.listHeldOrders(companyId);
+  }
+
+  @Permissions('pos.create')
+  @Post('hold-orders')
+  async holdOrder(
+    @Request() req,
+    @Body() dto: { warehouseId?: string; customerId?: string; items: Array<{ productId: string; qty: number }> },
+  ) {
+    const companyId = req.user.company_id || req.user.companyId;
+    const userId = req.user.userId || req.user.id;
+    return this.posService.holdOrder(companyId, userId, dto);
+  }
+
+  @Permissions('pos.create')
+  @Patch('hold-orders/:id/cancel')
+  async cancelHeldOrder(@Request() req, @Param('id') id: string) {
+    const companyId = req.user.company_id || req.user.companyId;
+    return this.posService.cancelHeldOrder(companyId, id);
+  }
+
+  // ==================== PHASE 6: CASH DRAWER & REFUNDS ====================
+  @Permissions('pos.view')
+  @Get('cash-drawer')
+  async listCashMovements(@Request() req, @Query('shiftId') shiftId?: string) {
+    const companyId = req.user.company_id || req.user.companyId;
+    return this.posService.listCashMovements(companyId, shiftId);
+  }
+
+  @Permissions('pos.create')
+  @Post('cash-drawer')
+  async recordCashMovement(
+    @Request() req,
+    @Body() dto: { movement_type: 'CASH_IN' | 'CASH_OUT' | 'SAFE_DROP'; amount: number; reason: string },
+  ) {
+    const companyId = req.user.company_id || req.user.companyId;
+    const userId = req.user.userId || req.user.id;
+    return this.posService.recordCashMovement(companyId, userId, dto);
+  }
+
+  @Permissions('pos.create')
+  @Post('refunds')
+  async processRefund(
+    @Request() req,
+    @Body()
+    dto: {
+      salesOrderId: string;
+      refundAmount: number;
+      reason: string;
+      disposition: 'RESTOCK' | 'DAMAGED';
+    },
+  ) {
+    const companyId = req.user.company_id || req.user.companyId;
+    const userId = req.user.userId || req.user.id;
+    return this.posService.processRefund(companyId, userId, dto);
+  }
+
+  @Permissions('pos.view')
   @Get('shift')
   async getCurrentShift(@Request() req) {
     const companyId = req.user.company_id || req.user.companyId;
@@ -117,7 +179,14 @@ export class PosController {
   @Post('sessions/exceptions')
   async requestSessionException(
     @Request() req,
-    @Body() dto: { outlet_id: string; target_id: string; reason: string },
+    @Body()
+    dto: {
+      outlet_id: string;
+      target_id: string;
+      blocker_code: 'ATTENDANCE_REQUIRED' | 'PIC_REQUIRED';
+      reason: string;
+      expires_in_minutes?: number;
+    },
   ) {
     const companyId = req.user.company_id || req.user.companyId;
     const userId = req.user.userId || req.user.id;
@@ -282,6 +351,90 @@ export class PosController {
     const companyId = req.user.company_id || req.user.companyId;
     const userId = req.user.userId || req.user.id;
     return this.foundationService.upsertSetting(companyId, userId, dto);
+  }
+
+  @Permissions('pos.view')
+  @Get('settings/definitions')
+  getPolicyDefinitions() {
+    return this.foundationService.getPolicyDefinitions();
+  }
+
+  @Permissions('pos.settings.manage')
+  @Delete('settings')
+  async resetSetting(
+    @Request() req,
+    @Query('key') key: string,
+    @Query('outletId') outletId?: string,
+    @Query('terminalId') terminalId?: string,
+  ) {
+    const companyId = req.user.company_id || req.user.companyId;
+    return this.foundationService.resetSetting(companyId, key, outletId, terminalId);
+  }
+
+  @Permissions('pos.view')
+  @Get('settings/presets/:preset/preview')
+  async previewPreset(
+    @Request() req,
+    @Param('preset') preset: 'SIMPLE' | 'STANDARD' | 'ENTERPRISE',
+    @Query('outletId') outletId?: string,
+  ) {
+    const companyId = req.user.company_id || req.user.companyId;
+    return this.foundationService.previewPreset(companyId, preset, outletId);
+  }
+
+  @Permissions('pos.settings.manage')
+  @Post('settings/presets/:preset/apply')
+  async applyPreset(
+    @Request() req,
+    @Param('preset') preset: 'SIMPLE' | 'STANDARD' | 'ENTERPRISE',
+    @Query('outletId') outletId?: string,
+  ) {
+    const companyId = req.user.company_id || req.user.companyId;
+    const userId = req.user.userId || req.user.id;
+    return this.foundationService.applyPreset(companyId, userId, preset, outletId);
+  }
+
+  // ==================== PHASE 7: PROMOTIONS & LOYALTY ====================
+  @Permissions('pos.view')
+  @Get('promotions')
+  async listPromotions(@Request() req) {
+    const companyId = req.user.company_id || req.user.companyId;
+    return this.foundationService.listPromotions(companyId);
+  }
+
+  @Permissions('pos.settings.manage')
+  @Post('promotions')
+  async createPromotion(
+    @Request() req,
+    @Body()
+    dto: {
+      outlet_id?: string;
+      code: string;
+      name: string;
+      discount_type: 'PERCENT' | 'FIXED';
+      discount_value: number;
+      min_purchase?: number;
+    },
+  ) {
+    const companyId = req.user.company_id || req.user.companyId;
+    return this.foundationService.createPromotion(companyId, dto);
+  }
+
+  @Permissions('pos.view')
+  @Get('loyalty/:customerId')
+  async getCustomerLoyalty(@Request() req, @Param('customerId') customerId: string) {
+    const companyId = req.user.company_id || req.user.companyId;
+    return this.foundationService.getCustomerLoyalty(companyId, customerId);
+  }
+
+  @Permissions('pos.create')
+  @Post('loyalty')
+  async recordLoyaltyPoints(
+    @Request() req,
+    @Body() dto: { customer_id: string; sales_order_id?: string; points_delta: number; reason: string },
+  ) {
+    const companyId = req.user.company_id || req.user.companyId;
+    return this.foundationService.recordLoyaltyPoints(companyId, dto);
   }
 
   // ==================== PHASE 2: PIC ====================

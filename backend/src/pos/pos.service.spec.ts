@@ -65,6 +65,10 @@ describe('PosService (Phase 0 Security & Data Integrity)', () => {
         update: jest.fn().mockImplementation((args) => Promise.resolve({ id: 'shift-1', ...args.data })),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
+      posApprovalRequest: {
+        findMany: jest.fn().mockResolvedValue([]),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       posOutletEmployee: {
         findFirst: jest.fn().mockResolvedValue({ id: 'emp-1', status: true }),
       },
@@ -74,6 +78,7 @@ describe('PosService (Phase 0 Security & Data Integrity)', () => {
       findFirst: jest.fn().mockResolvedValue(null),
       update: jest.fn().mockResolvedValue({}),
     };
+    mockTx.posApprovalRequest = mockPrisma.posApprovalRequest;
     mockTx.auditLog = { create: jest.fn().mockResolvedValue({}) };
     mockPrisma.salesOrder = {
       findMany: jest.fn().mockResolvedValue([
@@ -323,6 +328,64 @@ describe('PosService (Phase 0 Security & Data Integrity)', () => {
         where: { id: 'ho-ready' },
         data: expect.objectContaining({ status: 'COMPLETED', incoming_shift_id: 'shift-1' }),
       }),
+    );
+  });
+
+  it('consumes scoped non-expired SESSION_EXCEPTION atomically and blocks mismatched/expired exceptions', async () => {
+    mockContextResolver.resolveContext.mockResolvedValue({
+      companyId,
+      cashierId: userId,
+      outlet: { id: 'outlet-1', code: 'OUT-01', name: 'Main', warehouseId, timezone: 'Asia/Jakarta' },
+      terminal: { id: 'term-1', code: 'REG-01', name: 'Reg 1', sessionPolicy: 'SINGLE_ACTIVE', warehouseId },
+      employeeAssignment: { id: 'emp-1', roleName: 'CASHIER', isPic: false },
+      effectiveSettings: {
+        require_active_attendance: { value: true, scope: 'OUTLET' },
+        require_active_pic: { value: true, scope: 'OUTLET' },
+      },
+      paymentMappings: [{ paymentMethod: 'CASH', cashAccountId: 'ca-1', isEnabled: true }],
+      activePicId: null,
+      activeAttendanceId: null,
+      activeShiftId: null,
+    });
+
+    // Attendance exception alone must NOT bypass PIC_REQUIRED
+    mockPrisma.posApprovalRequest.findMany.mockResolvedValueOnce([
+      {
+        id: 'exc-att',
+        payload: {
+          blocker_code: 'ATTENDANCE_REQUIRED',
+          expires_at: new Date(Date.now() + 3600000).toISOString(),
+        },
+      },
+    ]);
+    await expect(
+      service.openShift(companyId, userId, {
+        outletId: 'outlet-1',
+        terminalId: 'term-1',
+        startingCash: 100000,
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    // Matching both blockers consumes them atomically
+    mockPrisma.posApprovalRequest.findMany.mockResolvedValueOnce([
+      {
+        id: 'exc-att',
+        payload: { blocker_code: 'ATTENDANCE_REQUIRED', expires_at: new Date(Date.now() + 3600000).toISOString() },
+      },
+      {
+        id: 'exc-pic',
+        payload: { blocker_code: 'PIC_REQUIRED', expires_at: new Date(Date.now() + 3600000).toISOString() },
+      },
+    ]);
+    mockPrisma.posApprovalRequest.updateMany.mockResolvedValueOnce({ count: 2 });
+
+    await service.openShift(companyId, userId, {
+      outletId: 'outlet-1',
+      terminalId: 'term-1',
+      startingCash: 100000,
+    });
+    expect(mockPrisma.posApprovalRequest.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { status: 'CONSUMED' } }),
     );
   });
 });

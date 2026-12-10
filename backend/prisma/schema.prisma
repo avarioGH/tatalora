@@ -2093,6 +2093,49 @@ model PosShiftSwapRequest {
   @@index([company_id, replacement_id])
 }
 
+model PosCashMovement {
+  id            String   @id @default(uuid()) @db.Uuid
+  company_id    String   @db.Uuid
+  shift_id      String   @db.Uuid
+  outlet_id     String?  @db.Uuid
+  user_id       String   @db.Uuid
+  movement_type String // CASH_IN, CASH_OUT, SAFE_DROP
+  amount        Decimal  @db.Decimal(15, 2)
+  reason        String
+  created_at    DateTime @default(now())
+
+  @@index([company_id, shift_id])
+}
+
+model PosLoyaltyTransaction {
+  id             String   @id @default(uuid()) @db.Uuid
+  company_id     String   @db.Uuid
+  customer_id    String   @db.Uuid
+  sales_order_id String?  @db.Uuid
+  points_delta   Int
+  reason         String
+  created_at     DateTime @default(now())
+
+  @@index([company_id, customer_id])
+}
+
+model PosPromotion {
+  id             String   @id @default(uuid()) @db.Uuid
+  company_id     String   @db.Uuid
+  outlet_id      String?  @db.Uuid
+  code           String
+  name           String
+  discount_type  String // PERCENT, FIXED
+  discount_value Decimal  @db.Decimal(15, 2)
+  min_purchase   Decimal  @default(0) @db.Decimal(15, 2)
+  is_active      Boolean  @default(true)
+  created_at     DateTime @default(now())
+  updated_at     DateTime @updatedAt
+
+  @@unique([company_id, code])
+  @@index([company_id, is_active])
+}
+
 model AiChatHistory {
   id         String  @id @default(uuid()) @db.Uuid
   company_id String  @db.Uuid
