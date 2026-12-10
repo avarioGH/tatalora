@@ -1415,4 +1415,22 @@ export class PosService {
       return tx.posShift.findUnique({ where: { id: target.id } });
     });
   }
+
+  async getProducts(companyId: string) {
+    return this.prisma.product.findMany({
+      where: { company_id: companyId, status: true, deleted_at: null },
+      include: {
+        category: true,
+        unit: true,
+        brand: true,
+        warehouse_stocks: {
+          include: {
+            warehouse: true,
+          },
+        },
+        images: true,
+      },
+      orderBy: { created_at: 'desc' },
+    });
+  }
 }

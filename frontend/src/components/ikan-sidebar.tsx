@@ -193,9 +193,12 @@ const items: MenuItem[] = [
  icon: ShoppingCart,
  id: "pos",
  subItems: [
+ { title: "POS Overview", url: "/pos" },
  { title: "Kasir POS", url: "/pos/new-transaction" },
  { title: "Riwayat Penjualan", url: "/pos/order-history" },
- { title: "Shift & Kas", url: "/pos/shift" }
+ { title: "Shift & Kas", url: "/pos/shift" },
+ { title: "Outlet & Terminal", url: "/pos/outlets" },
+ { title: "Pengaturan POS", url: "/pos/settings" }
  ]
  },
  { 

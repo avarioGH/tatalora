@@ -1,6 +1,7 @@
 ﻿"use client"
 
 import { useState, useEffect } from "react"
+import Link from "next/link"
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
@@ -12,7 +13,8 @@ import {
 } from "@/components/ui/dialog"
 import { 
   Search, ScanLine, Plus, Minus, Trash2, AlertTriangle, 
-  User, Receipt, Tag, Grid2X2, List, CreditCard, Banknote, QrCode, ShoppingCart
+  User, Receipt, Tag, Grid2X2, List, CreditCard, Banknote, QrCode, ShoppingCart,
+  Clock, PauseCircle, Wallet, RotateCcw, Settings
 } from "lucide-react"
 import { InventoryAPI, PosAPI, api } from "@/lib/api"
 
@@ -73,19 +75,30 @@ export default function PosNewTransactionPage() {
   const [isCheckingOut, setIsCheckingOut] = useState(false)
   const [idempotencyKey, setIdempotencyKey] = useState("")
 
-  // Receipt
+  // Receipt & Operational Context
   const [isReceiptOpen, setIsReceiptOpen] = useState(false)
   const [receiptData, setReceiptData] = useState<any>(null)
+  const [activeShift, setActiveShift] = useState<any>(null)
+  const [heldCount, setHeldCount] = useState(0)
+  const [isHolding, setIsHolding] = useState(false)
+  const [statusNotice, setStatusNotice] = useState<string | null>(null)
 
   useEffect(() => {
     setIdempotencyKey(crypto.randomUUID())
     
     const fetchData = async () => {
       try {
-        const [prodRes, custRes] = await Promise.all([
-          InventoryAPI.getProducts().catch(() => []),
-          api.get('/customers?limit=100').catch(() => ({ data: { data: [] } }))
+        const [prodRes, custRes, shiftRes, holdRes] = await Promise.all([
+          PosAPI.getProducts().catch(() => InventoryAPI.getProducts()),
+          api.get('/customers?limit=100').catch(() => ({ data: { data: [] } })),
+          api.get('/pos/shift').catch(() => ({ data: null })),
+          api.get('/pos/hold-orders').catch(() => ({ data: [] })),
         ])
+        const shiftData = shiftRes?.data?.data || shiftRes?.data
+        setActiveShift(shiftData?.shift ?? null)
+        const holdList = holdRes?.data?.data || (Array.isArray(holdRes?.data) ? holdRes.data : [])
+        setHeldCount(holdList.length)
+
         const custList = custRes.data?.data || (Array.isArray(custRes.data) ? custRes.data : [])
         setCustomers(custList)
 
@@ -167,6 +180,28 @@ export default function PosNewTransactionPage() {
 
   const clearCart = () => setCart([])
 
+  const handleHoldOrder = async () => {
+    if (cart.length === 0) return
+    setIsHolding(true)
+    setStatusNotice(null)
+    try {
+      const _activeWh = typeof window !== 'undefined' ? JSON.parse(localStorage.getItem('active_warehouse') || 'null') : null
+      await api.post('/pos/hold-orders', {
+        warehouseId: activeShift?.warehouse_id || _activeWh?.id || undefined,
+        customerId: selectedCustomerId || undefined,
+        items: cart.map(item => ({ productId: item.id, qty: item.qty })),
+      })
+      setCart([])
+      setHeldCount(c => c + 1)
+      setStatusNotice('Pesanan berhasil disimpan ke Hold Order.')
+    } catch (error: any) {
+      const errMessage = error?.response?.data?.message || error.message || 'Gagal menyimpan pesanan.'
+      alert(`Gagal Hold Order: ${errMessage}`)
+    } finally {
+      setIsHolding(false)
+    }
+  }
+
   const handleCheckout = async () => {
     setIsCheckingOut(true)
     try {
@@ -228,7 +263,61 @@ export default function PosNewTransactionPage() {
       {/* ======================= */}
       {/* PANE 1: PRODUCTS (LEFT) */}
       {/* ======================= */}
-      <div className="flex-1 flex flex-col min-w-0 bg-muted/5 border-r border-border p-4 gap-4">
+      <div className="flex-1 flex flex-col min-w-0 bg-muted/5 border-r border-border p-4 gap-3">
+        {/* Operational Status & Quick Actions Bar */}
+        <div className="flex flex-wrap items-center justify-between gap-2 bg-card border border-border rounded-lg px-3 py-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href="/pos/shift">
+              {activeShift ? (
+                <Badge variant="outline" className="gap-1.5 border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 cursor-pointer">
+                  <Clock className="w-3 h-3" />
+                  <span>{activeShift.outlet?.name || activeShift.warehouse?.name || "Shift Aktif"}</span>
+                </Badge>
+              ) : (
+                <Badge variant="outline" className="gap-1.5 border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 cursor-pointer">
+                  <AlertTriangle className="w-3 h-3" />
+                  <span>Belum ada shift aktif · Buka Shift</span>
+                </Badge>
+              )}
+            </Link>
+            <Link href="/pos/settings">
+              <Badge variant="secondary" className="gap-1 cursor-pointer hover:bg-muted">
+                <Settings className="w-3 h-3" />
+                <span>
+                  {isTaxEnabled
+                    ? `${businessProfile === "FNB" ? "PBJT" : "PPN"} ${Math.round(taxRate * 100)}%`
+                    : "Pajak OFF"}
+                  {serviceFeeEnabled ? ` + Service ${serviceFeePercent}%` : ""}
+                </span>
+              </Badge>
+            </Link>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <Link href="/pos/hold-order">
+              <Button variant="ghost" size="sm" className="h-7 px-2 text-xs gap-1">
+                <PauseCircle className="w-3.5 h-3.5" /> Hold ({heldCount})
+              </Button>
+            </Link>
+            <Link href="/pos/cash-drawer">
+              <Button variant="ghost" size="sm" className="h-7 px-2 text-xs gap-1">
+                <Wallet className="w-3.5 h-3.5" /> Laci Kas
+              </Button>
+            </Link>
+            <Link href="/pos/refund">
+              <Button variant="ghost" size="sm" className="h-7 px-2 text-xs gap-1">
+                <RotateCcw className="w-3.5 h-3.5" /> Refund
+              </Button>
+            </Link>
+          </div>
+        </div>
+
+        {statusNotice && (
+          <div className="px-3 py-2 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center justify-between">
+            <span>{statusNotice}</span>
+            <button onClick={() => setStatusNotice(null)} className="font-semibold hover:underline">Tutup</button>
+          </div>
+        )}
+
         {/* Top Filters & Search */}
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-1 border border-border rounded-lg bg-card p-1">
@@ -391,7 +480,11 @@ export default function PosNewTransactionPage() {
                         <h4 className="font-semibold text-sm leading-tight text-foreground">{item.name}</h4>
                         <div className="flex items-center gap-2 mt-1">
                           <p className="text-[10px] text-muted-foreground font-mono">SKU: {item.sku || item.id.substring(0,8)}</p>
-                          {isTaxEnabled && <Badge variant="outline" className="text-[9px] h-4 px-1 bg-indigo-50 text-indigo-600 border-indigo-200">PPN (11%)</Badge>}
+                          {isTaxEnabled && (
+                            <Badge variant="outline" className="text-[9px] h-4 px-1 bg-indigo-50 text-indigo-600 border-indigo-200">
+                              {businessProfile === "FNB" ? `PBJT (${Math.round(taxRate * 100)}%)` : `PPN (${Math.round(taxRate * 100)}%)`}
+                            </Badge>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -430,11 +523,13 @@ export default function PosNewTransactionPage() {
         
         {/* Order Info */}
         <div className="p-4 border-b border-border flex justify-between items-center bg-muted/10">
-          <span className="font-semibold text-sm">Order #INV/00002</span>
-          <Button variant="outline" size="sm" className="h-8 gap-2 bg-card">
-            <Receipt className="w-3.5 h-3.5" />
-            <span className="font-medium text-xs">0 Pesanan</span>
-          </Button>
+          <span className="font-semibold text-sm">Order #POS</span>
+          <Link href="/pos/hold-order">
+            <Button variant="outline" size="sm" className="h-8 gap-2 bg-card">
+              <Receipt className="w-3.5 h-3.5" />
+              <span className="font-medium text-xs">{heldCount} Hold Order</span>
+            </Button>
+          </Link>
         </div>
 
         {/* Summary */}
@@ -542,8 +637,13 @@ export default function PosNewTransactionPage() {
 
         {/* Action Buttons */}
         <div className="p-4 bg-muted/10 border-t border-border flex gap-3">
-          <Button variant="secondary" className="flex-1 font-semibold border border-border bg-card hover:bg-muted text-muted-foreground">
-            Simpan Pesanan
+          <Button
+            variant="secondary"
+            className="flex-1 font-semibold border border-border bg-card hover:bg-muted text-foreground"
+            disabled={cart.length === 0 || isHolding}
+            onClick={handleHoldOrder}
+          >
+            {isHolding ? "Menyimpan..." : "Simpan Pesanan"}
           </Button>
           <Button 
             className="flex-1 font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-600/20"
@@ -601,8 +701,14 @@ export default function PosNewTransactionPage() {
                 </div>
                 {receiptData.tax > 0 && (
                   <div className="flex justify-between text-xs text-muted-foreground mb-1">
-                    <span>PPN (11%)</span>
+                    <span>{businessProfile === "FNB" ? `PBJT (${Math.round(taxRate * 100)}%)` : `PPN (${Math.round(taxRate * 100)}%)`}</span>
                     <span>Rp {Math.round(receiptData.tax).toLocaleString('id-ID')}</span>
+                  </div>
+                )}
+                {receiptData.serviceFee > 0 && (
+                  <div className="flex justify-between text-xs text-muted-foreground mb-1">
+                    <span>Service Fee ({serviceFeePercent}%)</span>
+                    <span>Rp {Math.round(receiptData.serviceFee).toLocaleString('id-ID')}</span>
                   </div>
                 )}
                 <div className="flex justify-between font-bold text-base mt-2 text-foreground">

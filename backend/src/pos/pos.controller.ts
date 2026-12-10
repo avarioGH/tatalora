@@ -64,6 +64,13 @@ export class PosController {
   }
 
   @Permissions('pos.view')
+  @Get('products')
+  async getProducts(@Request() req) {
+    const companyId = req.user.company_id || req.user.companyId;
+    return this.posService.getProducts(companyId);
+  }
+
+  @Permissions('pos.view')
   @Get('history')
   async getHistory(@Request() req, @Query() query: PosHistoryQueryDto) {
     const companyId = req.user.company_id || req.user.companyId;

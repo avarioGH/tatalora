@@ -144,7 +144,20 @@ export default function PosShiftPage() {
       ) : (
         <Card>
           <CardHeader><CardTitle className="text-base">Open Cashier Session</CardTitle></CardHeader>
-          <CardContent>
+          <CardContent className="space-y-4">
+            {outlets.length === 0 && (
+              <div className="p-4 rounded-lg border border-amber-200 bg-amber-50/70 text-amber-900 text-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div>
+                  <p className="font-semibold">Belum ada Outlet POS yang terdaftar</p>
+                  <p className="text-xs text-amber-800 mt-0.5">
+                    Buat outlet, terminal, dan mapping metode pembayaran terlebih dahulu sebelum membuka shift kasir.
+                  </p>
+                </div>
+                <Button type="button" size="sm" onClick={() => router.push("/pos/onboarding")}>
+                  Setup Outlet & Terminal
+                </Button>
+              </div>
+            )}
             <form onSubmit={handleOpenShift} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <select

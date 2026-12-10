@@ -50,7 +50,21 @@ const items: MenuItem[] = [
   { title: "Daftar Akun", url: "/finance/accounting", icon: FileText, id: "accounting" },
   { title: "Konsolidasi", url: "/finance/consolidation", icon: Building2, id: "consolidation" },
   { title: "Payroll", url: "/hr/payroll", icon: BadgeDollarSign, id: "payroll", badge: "★" },
-  { title: "POS Kasir", url: "/pos/new-transaction", icon: MonitorSmartphone, id: "pos", badge: "★" }
+  {
+    title: "POS Kasir",
+    url: "/pos/new-transaction",
+    icon: MonitorSmartphone,
+    id: "pos",
+    badge: "★",
+    subItems: [
+      { title: "POS Overview", url: "/pos" },
+      { title: "Layar Kasir", url: "/pos/new-transaction" },
+      { title: "Shift & Sesi", url: "/pos/shift" },
+      { title: "Riwayat Transaksi", url: "/pos/order-history" },
+      { title: "Outlet & Terminal", url: "/pos/outlets" },
+      { title: "Pengaturan POS", url: "/pos/settings" },
+    ],
+  }
 ]
 
 const settings: MenuItem[] = [
