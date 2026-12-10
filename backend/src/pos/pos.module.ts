@@ -8,9 +8,10 @@ import { PrismaModule } from '../prisma/prisma.module';
 import { InventoryModule } from '../inventory/inventory.module';
 import { ReportsModule } from '../reports/reports.module';
 import { NotificationModule } from '../notification/notification.module';
+import { GlModule } from '../gl/gl.module';
 
 @Module({
-  imports: [PrismaModule, InventoryModule, ReportsModule, NotificationModule],
+  imports: [PrismaModule, InventoryModule, ReportsModule, NotificationModule, GlModule],
   controllers: [PosController],
   providers: [PosService, PosFoundationService, PosWorkforceService, PosContextResolver],
 })

@@ -65,9 +65,15 @@ export class DeliveryService {
 
   /**
    * Create a Delivery draft/record against an eligible Sales Order.
+   * When `data.autoValidate` is true, validates immediately inside the flow so stock & COGS post atomically.
    */
-  async create(companyId: string, salesOrderId: string, data: any) {
-    return this.prisma.$transaction(async (tx) => {
+  async create(
+    companyId: string,
+    salesOrderId: string,
+    data: any,
+    userId?: string,
+  ) {
+    const createdDelivery = await this.prisma.$transaction(async (tx) => {
       // 1. Idempotency Key check
       if (data.idempotency_key) {
         const existing = await tx.deliveryOrder.findFirst({
@@ -110,6 +116,15 @@ export class DeliveryService {
       const itemsToDeliver = data.items;
       if (!Array.isArray(itemsToDeliver) || itemsToDeliver.length === 0) {
         throw new BadRequestException('Delivery must contain at least one item');
+      }
+
+      // If SO doesn't have a warehouse assigned yet and caller specified warehouseId, persist it cleanly
+      const targetWhId = data.warehouseId || data.warehouse_id;
+      if (!so.warehouse_id && targetWhId) {
+        await tx.salesOrder.update({
+          where: { id: so.id },
+          data: { warehouse_id: targetWhId },
+        });
       }
 
       // 3. Compute authoritatively delivered and scheduled quantities
@@ -175,8 +190,8 @@ export class DeliveryService {
           sales_order_id: salesOrderId,
           idempotency_key: data.idempotency_key || null,
           delivery_number: deliveryNumber,
-          delivery_date: data.delivery_date
-            ? new Date(data.delivery_date)
+          delivery_date: data.delivery_date || data.deliveryDate
+            ? new Date(data.delivery_date || data.deliveryDate)
             : new Date(),
           driver_name: data.driver_name || data.driverName || null,
           vehicle_plate: data.vehicle_plate || data.vehiclePlate || null,
@@ -193,19 +208,58 @@ export class DeliveryService {
 
       return delivery;
     });
+
+    if (data.autoValidate && createdDelivery.status === 'WAITING') {
+      return this.validate(
+        companyId,
+        createdDelivery.id,
+        userId,
+        data.warehouseId || data.warehouse_id,
+      );
+    }
+
+    return createdDelivery;
+  }
+
+  private async resolveActorUserId(tx: any, companyId: string, candidate?: string) {
+    if (
+      candidate &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        candidate,
+      ) &&
+      candidate !== '00000000-0000-0000-0000-000000000001'
+    ) {
+      const found = await tx.user?.findFirst?.({
+        where: { id: candidate },
+        select: { id: true },
+      });
+      if (found?.id) return found.id;
+    }
+    const companyUser = await tx.user?.findFirst?.({
+      where: { company_id: companyId },
+      orderBy: { created_at: 'asc' },
+      select: { id: true },
+    });
+    if (!companyUser?.id) {
+      throw new BadRequestException(
+        'No valid company user found to validate delivery order.',
+      );
+    }
+    return companyUser.id;
   }
 
   /**
-   * Validate / Post a Delivery Order. Issues physical stock and records COGS valuation.
-   * Concurrency-safe: validates warehouse and order first, then updates status atomically.
+   * Validate / Post a Delivery Order. Issues physical stock and records COGS valuation
+   * atomically inside the same Prisma transaction.
    */
   async validate(
     companyId: string,
     deliveryId: string,
-    userId: string = '00000000-0000-0000-0000-000000000001',
+    userId?: string,
     warehouseIdParam?: string,
   ) {
     const result = await this.prisma.$transaction(async (tx) => {
+      const actorUserId = await this.resolveActorUserId(tx, companyId, userId);
       // 1. Fetch full delivery and parent Sales Order
       const delivery = await tx.deliveryOrder.findFirst({
         where: { id: deliveryId, company_id: companyId },
@@ -338,7 +392,7 @@ export class DeliveryService {
             referenceType: 'DELIVERY',
             referenceId: delivery.id,
             description: `Delivery ${delivery.delivery_number} for SO ${so.order_number}`,
-            userId,
+            userId: actorUserId,
           });
           totalDeliveryCogs += issueRes.consumedCost || 0;
         }
@@ -347,17 +401,8 @@ export class DeliveryService {
       // 6. Recalculate Sales Order delivery status
       await this.recalculateSoDeliveryStatus(tx, so.id);
 
-      return {
-        delivery,
-        totalDeliveryCogs,
-      };
-    }, { timeout: 30000 });
-
-    // 7. Emit domain events for downstream integrations OUTSIDE of transaction
-    try {
-      await this.eventEmitter.emitAsync('delivery.validated', { deliveryId });
-
-      if (result.totalDeliveryCogs > 0) {
+      // 7. Emit COGS valuation INSIDE transaction with tx so GL stays 100% atomic with stock deduction
+      if (totalDeliveryCogs > 0) {
         await this.eventEmitter.emitAsync(
           'inventory.valuation',
           new InventoryValuationEvent(
@@ -367,14 +412,31 @@ export class DeliveryService {
             new Date(),
             {
               type: 'COGS',
-              totalValue: result.totalDeliveryCogs,
-              description: `COGS for Delivery ${result.delivery.delivery_number}`,
+              totalValue: Math.round(totalDeliveryCogs * 100) / 100,
+              description: `COGS for Delivery ${delivery.delivery_number}`,
+              userId: actorUserId,
             },
+            tx as any,
           ),
         );
       }
+
+      const refreshed = await tx.deliveryOrder.findUnique({
+        where: { id: deliveryId },
+        include: { items: true, sales_order: true },
+      });
+
+      return {
+        delivery: refreshed || delivery,
+        totalDeliveryCogs,
+      };
+    }, { timeout: 30000 });
+
+    // Non-critical notifications AFTER transaction commit
+    try {
+      await this.eventEmitter.emitAsync('delivery.validated', { deliveryId });
     } catch (eventErr: any) {
-      console.warn(`[DeliveryService] Event dispatch warning: ${eventErr?.message || eventErr}`);
+      console.warn(`[DeliveryService] Non-critical notification warning: ${eventErr?.message || eventErr}`);
     }
 
     return result.delivery;
@@ -386,9 +448,10 @@ export class DeliveryService {
   async cancel(
     companyId: string,
     deliveryId: string,
-    userId: string = '00000000-0000-0000-0000-000000000001',
+    userId?: string,
   ) {
     return this.prisma.$transaction(async (tx) => {
+      const actorUserId = await this.resolveActorUserId(tx, companyId, userId);
       const delivery = await tx.deliveryOrder.findFirst({
         where: { id: deliveryId, company_id: companyId },
         include: {
@@ -516,7 +579,7 @@ export class DeliveryService {
                 referenceType: 'DELIVERY_REVERSAL',
                 referenceId: delivery.id,
                 description: `Reversal of Delivery ${delivery.delivery_number} (Layer ${c.layer_id || c.id})`,
-                userId,
+                userId: actorUserId,
               });
             }
           } else {
@@ -530,7 +593,7 @@ export class DeliveryService {
               referenceType: 'DELIVERY_REVERSAL',
               referenceId: delivery.id,
               description: `Reversal of Delivery ${delivery.delivery_number} (Mov ${mov.id})`,
-              userId,
+              userId: actorUserId,
             });
           }
         }
@@ -551,6 +614,7 @@ export class DeliveryService {
                 type: 'SALES_RETURN_COGS', // In AccountingListener: Dr Inventory Asset, Cr COGS
                 totalValue: totalReversalValuation,
                 description: `Reversal of COGS for Delivery ${delivery.delivery_number}`,
+                userId: actorUserId,
               },
               tx,
             ),

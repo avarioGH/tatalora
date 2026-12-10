@@ -356,7 +356,17 @@ export default function ChartOfAccountsPage() {
                         {acc.currency || 'IDR'}
                       </TableCell>
                       <TableCell className="text-right font-medium pr-4">
-                        {formatIDR(0)}
+                        <span
+                          className={
+                            Number(acc.balance || 0) < 0
+                              ? "text-rose-600 font-semibold"
+                              : Number(acc.balance || 0) > 0
+                                ? "text-foreground font-semibold"
+                                : "text-muted-foreground"
+                          }
+                        >
+                          {formatIDR(Number(acc.balance || 0))}
+                        </span>
                       </TableCell>
                     </TableRow>
                   ))

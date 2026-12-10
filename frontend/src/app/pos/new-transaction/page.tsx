@@ -183,12 +183,15 @@ export default function PosNewTransactionPage() {
         items: cart.map(item => ({ productId: item.id, qty: item.qty, price: item.price })),
         subtotal,
         tax: taxAmount,
+        serviceFee: serviceFeeAmount,
         total
       }
       const checkoutResult = await PosAPI.checkout(payload)
       const _user = typeof window !== 'undefined' ? JSON.parse(localStorage.getItem('erp_user') || '{}') : {};
       
       const resData = checkoutResult?.data || checkoutResult;
+      const serverSubtotal = Number(resData?.subtotal ?? subtotal);
+      const serverTax = Number(resData?.tax ?? taxAmount);
       const serverTotal = Number(resData?.total_amount ?? total);
       const serverTendered = Number(resData?.tendered_amount ?? (finalPaidAmount || serverTotal));
       const serverChange = Number(resData?.change_due ?? Math.max(0, serverTendered - serverTotal));
@@ -197,7 +200,7 @@ export default function PosNewTransactionPage() {
         orderNumber: resData?.order_number || ('POS-' + Date.now()),
         date: new Date(),
         items: cart.map((item) => ({ ...item })),
-        subtotal: serverTotal, tax: taxAmount, total: serverTotal,
+        subtotal: serverSubtotal, tax: serverTax, serviceFee: serviceFeeAmount, total: serverTotal,
         paidAmount: serverTendered,
         change: serverChange,
         paymentMethod: paymentMode === "Tunai" ? "CASH" : paymentMethod,

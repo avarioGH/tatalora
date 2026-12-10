@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Optional,
   BadRequestException,
   ConflictException,
   NotFoundException,
@@ -13,6 +14,8 @@ import { SalesCompletedEvent } from '../events/sales-completed.event';
 import { InventoryValuationEvent } from '../events/accounting.events';
 import { SequenceService } from '../reports/sequence.service';
 import { PosContextResolver } from './pos-context.resolver';
+import { PosFoundationService } from './pos-foundation.service';
+import { GlService } from '../gl/gl.service';
 import {
   CloseShiftDto,
   OpenShiftDto,
@@ -38,7 +41,69 @@ export class PosService {
     private notificationService: NotificationService,
     private sequenceService: SequenceService,
     private contextResolver: PosContextResolver,
+    @Optional() private foundationService?: PosFoundationService,
+    @Optional() private glService?: GlService,
   ) {}
+
+  private roundMoney(val: number): number {
+    return Math.round(Number(val || 0) * 100) / 100;
+  }
+
+  private async resolveCheckoutSettings(
+    tx: any,
+    companyId: string,
+    outletId?: string | null,
+    terminalId?: string | null,
+  ) {
+    if (this.foundationService) {
+      const s = await this.foundationService.getEffectiveSettings(
+        companyId,
+        outletId ?? undefined,
+        terminalId ?? undefined,
+      );
+      const profile = s.business_profile?.value === 'FNB' ? 'FNB' : 'RETAIL';
+      return {
+        businessProfile: profile,
+        taxEnabled: s.tax_enabled?.value === true,
+        taxRatePercent: Number(
+          s.tax_rate_percent?.value ?? (profile === 'FNB' ? 10 : 11),
+        ),
+        serviceFeeEnabled: s.service_fee_enabled?.value === true,
+        serviceFeePercent: Number(s.service_fee_percent?.value ?? 0),
+        allowNegativeStock: s.allow_negative_stock?.value === true,
+      };
+    }
+
+    const rows: any[] =
+      (await tx.posSetting?.findMany?.({
+        where: { company_id: companyId },
+      })) || [];
+    const byKey = new Map<string, any>();
+    for (const r of rows) {
+      if (!r.outlet_id && !r.terminal_id) byKey.set(r.key, r.value);
+    }
+    if (outletId) {
+      for (const r of rows) {
+        if (r.outlet_id === outletId && !r.terminal_id) byKey.set(r.key, r.value);
+      }
+    }
+    if (terminalId) {
+      for (const r of rows) {
+        if (r.terminal_id === terminalId) byKey.set(r.key, r.value);
+      }
+    }
+    const profile = byKey.get('business_profile') === 'FNB' ? 'FNB' : 'RETAIL';
+    return {
+      businessProfile: profile,
+      taxEnabled: byKey.get('tax_enabled') === true,
+      taxRatePercent: Number(
+        byKey.get('tax_rate_percent') ?? (profile === 'FNB' ? 10 : 11),
+      ),
+      serviceFeeEnabled: byKey.get('service_fee_enabled') === true,
+      serviceFeePercent: Number(byKey.get('service_fee_percent') ?? 0),
+      allowNegativeStock: byKey.get('allow_negative_stock') === true,
+    };
+  }
 
   async processCheckout(
     companyId: string,
@@ -125,7 +190,18 @@ export class PosService {
           customerId = newCust.id;
         }
 
-        // 3. Server-Authoritative Product & Pricing Lookup
+        // 3. Resolve Active Shift & POS Policies (Tax, Service Fee, Negative Stock)
+        const activeShift = await tx.posShift.findFirst({
+          where: { company_id: companyId, user_id: userId, status: 'OPEN' },
+        });
+        const posSettings = await this.resolveCheckoutSettings(
+          tx,
+          companyId,
+          activeShift?.outlet_id,
+          activeShift?.terminal_id,
+        );
+
+        // 4. Server-Authoritative Product & Pricing Lookup
         const productIds = [...new Set(items.map((i) => i.productId))];
         const products = await tx.product.findMany({
           where: {
@@ -170,8 +246,19 @@ export class PosService {
           });
         }
 
-        const totalDec = subtotalDec;
-        const serverTotalNum = totalDec.toNumber();
+        const taxDec = posSettings.taxEnabled
+          ? subtotalDec.mul(posSettings.taxRatePercent).div(100)
+          : new Prisma.Decimal(0);
+        const serviceFeeDec =
+          posSettings.serviceFeeEnabled && posSettings.serviceFeePercent > 0
+            ? subtotalDec.mul(posSettings.serviceFeePercent).div(100)
+            : new Prisma.Decimal(0);
+        const totalDec = subtotalDec.add(taxDec).add(serviceFeeDec);
+
+        const serverSubtotalNum = this.roundMoney(subtotalDec.toNumber());
+        const serverTaxNum = this.roundMoney(taxDec.toNumber());
+        const serverServiceFeeNum = this.roundMoney(serviceFeeDec.toNumber());
+        const serverTotalNum = this.roundMoney(totalDec.toNumber());
 
         // Detect stale cart / client price manipulation
         if (
@@ -181,7 +268,7 @@ export class PosService {
           throw new BadRequestException({
             code: 'PRICE_MISMATCH',
             message:
-              'Cart prices have changed. Please refresh your cart and confirm the updated total.',
+              'Cart prices or tax settings have changed. Please refresh your cart and confirm the updated total.',
             serverTotal: serverTotalNum,
             clientTotal: dto.total,
           });
@@ -198,32 +285,55 @@ export class PosService {
         const appliedPaidAmount = serverTotalNum;
         const changeDue =
           paymentMethod === 'CASH'
-            ? Math.max(0, tenderedAmount - appliedPaidAmount)
+            ? Math.max(0, this.roundMoney(tenderedAmount - appliedPaidAmount))
             : 0;
 
-        // 4. Explicit CashAccount Mapping (never arbitrary findFirst)
+        // 5. Explicit PosPaymentMapping -> CashAccount Lookup (never arbitrary findFirst)
+        let cashAccount: any = null;
+        if (typeof (tx as any).posPaymentMapping?.findFirst === 'function') {
+          const explicitMapping = await (tx as any).posPaymentMapping.findFirst({
+            where: {
+              company_id: companyId,
+              payment_method: paymentMethod,
+              is_enabled: true,
+              OR: [
+                ...(activeShift?.outlet_id ? [{ outlet_id: activeShift.outlet_id }] : []),
+                { outlet_id: null },
+              ],
+            },
+            orderBy: { outlet_id: 'desc' },
+          });
+          if (explicitMapping?.cash_account_id) {
+            cashAccount = await tx.cashAccount.findFirst({
+              where: {
+                id: explicitMapping.cash_account_id,
+                company_id: companyId,
+                status: true,
+                deleted_at: null,
+              },
+            });
+          }
+        }
+
         const allowedAccountTypes =
           PAYMENT_METHOD_ACCOUNT_TYPES[paymentMethod] || ['Cash'];
-        const cashAccount = await tx.cashAccount.findFirst({
-          where: {
-            company_id: companyId,
-            status: true,
-            deleted_at: null,
-            account_type: { in: allowedAccountTypes },
-          },
-          orderBy: { created_at: 'asc' },
-        });
+        if (!cashAccount) {
+          cashAccount = await tx.cashAccount.findFirst({
+            where: {
+              company_id: companyId,
+              status: true,
+              deleted_at: null,
+              account_type: { in: allowedAccountTypes },
+            },
+            orderBy: { created_at: 'asc' },
+          });
+        }
         if (!cashAccount) {
           throw new BadRequestException({
             code: 'PAYMENT_ACCOUNT_NOT_CONFIGURED',
             message: `No active CashAccount configured for payment method ${paymentMethod} (expected types: ${allowedAccountTypes.join(', ')}).`,
           });
         }
-
-        // 5. Resolve active PosShift (if any) & Create Sales Order (Receipt)
-        const activeShift = await tx.posShift.findFirst({
-          where: { company_id: companyId, user_id: userId, status: 'OPEN' },
-        });
 
         const soNo = await this.sequenceService.generateNumber(
           tx,
@@ -237,11 +347,14 @@ export class PosService {
             company_id: companyId,
             warehouse_id: resolvedWarehouseId,
             pos_shift_id: activeShift?.id ?? null,
+            channel: 'POS',
             order_number: soNo,
             ecommerce_session_id: idempotency_key,
             customer_id: customerId,
             order_date: new Date(),
             status: 'COMPLETED',
+            subtotal: serverSubtotalNum,
+            tax: serverTaxNum,
             total_amount: serverTotalNum,
             payment_status: 'PAID',
             payment_method: paymentMethod,
@@ -267,7 +380,7 @@ export class PosService {
             quantity: item.qty,
             referenceType: 'POS_SALE',
             referenceId: salesOrder.id,
-            allowNegative: false,
+            allowNegative: posSettings.allowNegativeStock,
             description: `POS Sale ${soNo}`,
             userId,
           });
@@ -351,8 +464,12 @@ export class PosService {
             sourceEntityId: salesOrder.id,
             payload: {
               totalAmount: salesOrder.total_amount,
+              subtotalAmount: serverSubtotalNum,
+              taxAmount: serverTaxNum,
+              serviceFeeAmount: serverServiceFeeNum,
               paidAmount: appliedPaidAmount,
               paymentMethod,
+              cashAccountId: cashAccount.id,
               userId,
             },
             tx: tx as any,
@@ -627,27 +744,296 @@ export class PosService {
       refundAmount: number;
       reason: string;
       disposition: 'RESTOCK' | 'DAMAGED';
+      items?: Array<{ productId: string; qty: number }>;
     },
   ) {
     if (dto.refundAmount <= 0) {
       throw new BadRequestException('Refund amount must be positive.');
     }
+    const refundAmount = this.roundMoney(dto.refundAmount);
+
     return this.prisma.$transaction(async (tx) => {
       const order = await tx.salesOrder.findFirst({
-        where: { id: dto.salesOrderId, company_id: companyId, status: 'COMPLETED' },
+        where: {
+          id: dto.salesOrderId,
+          company_id: companyId,
+          status: { in: ['COMPLETED', 'PARTIALLY_RETURNED'] },
+        },
+        include: { items: true },
       });
       if (!order) {
         throw new NotFoundException('Completed sales order not found.');
       }
-      if (dto.refundAmount > Number(order.total_amount)) {
-        throw new BadRequestException('Refund amount exceeds original transaction total.');
+
+      const priorRefundLogs =
+        (await tx.auditLog?.findMany?.({
+          where: {
+            company_id: companyId,
+            entity: 'SalesOrder',
+            entity_id: order.id,
+            action: 'POS_REFUND',
+          },
+        })) || [];
+      const previouslyRefundedAmount = priorRefundLogs.reduce(
+        (s: number, l: any) => s + Number((l.after_data as any)?.refundAmount || 0),
+        0,
+      );
+      const remainingRefundableAmount = this.roundMoney(
+        Number(order.total_amount) - previouslyRefundedAmount,
+      );
+
+      if (refundAmount > remainingRefundableAmount + 0.01) {
+        throw new BadRequestException(
+          `Refund amount (${refundAmount}) exceeds remaining refundable total (${remainingRefundableAmount}).`,
+        );
       }
+
+      // Resolve returned quantities safely
+      const returnedSoFarByProduct = new Map<string, number>();
+      for (const l of priorRefundLogs) {
+        for (const ret of (l.after_data as any)?.items || []) {
+          returnedSoFarByProduct.set(
+            ret.productId,
+            (returnedSoFarByProduct.get(ret.productId) || 0) + Number(ret.qty || 0),
+          );
+        }
+      }
+
+      let returnItems: Array<{ productId: string; qty: number }> = [];
+      if (Array.isArray(dto.items) && dto.items.length > 0) {
+        for (const reqItem of dto.items) {
+          const oi = (order.items || []).find(
+            (i: any) => i.product_id === reqItem.productId,
+          );
+          if (!oi) {
+            throw new BadRequestException(
+              `Product ${reqItem.productId} does not belong to POS order ${order.order_number}.`,
+            );
+          }
+          const alreadyRet = returnedSoFarByProduct.get(reqItem.productId) || 0;
+          const remainingQty = oi.qty - alreadyRet;
+          if (reqItem.qty <= 0 || reqItem.qty > remainingQty + 0.0001) {
+            throw new BadRequestException(
+              `Invalid return quantity (${reqItem.qty}) for product ${reqItem.productId}. Remaining returnable: ${Math.max(0, remainingQty)}.`,
+            );
+          }
+          returnItems.push({ productId: reqItem.productId, qty: reqItem.qty });
+        }
+      } else if (Math.abs(refundAmount - remainingRefundableAmount) <= 0.01) {
+        for (const oi of order.items || []) {
+          const alreadyRet = returnedSoFarByProduct.get(oi.product_id) || 0;
+          const rem = oi.qty - alreadyRet;
+          if (rem > 0) returnItems.push({ productId: oi.product_id, qty: rem });
+        }
+      } else if ((order.items || []).length === 1) {
+        const oi = order.items[0];
+        const taxRatio =
+          Number(order.total_amount) > 0 && Number(order.tax || 0) > 0
+            ? 1 - Number(order.tax) / Number(order.total_amount)
+            : 1;
+        const unitGrossWithTax = Number(oi.unit_price || 0) / (taxRatio || 1);
+        const inferredQty =
+          unitGrossWithTax > 0 ? refundAmount / unitGrossWithTax : 0;
+        const roundedQty = Math.round(inferredQty * 10000) / 10000;
+        const alreadyRet = returnedSoFarByProduct.get(oi.product_id) || 0;
+        if (roundedQty > 0 && roundedQty <= oi.qty - alreadyRet + 0.0001) {
+          returnItems.push({ productId: oi.product_id, qty: roundedQty });
+        }
+      }
+
+      const refundRefId = `${order.id}-RET-${priorRefundLogs.length + 1}`;
+      let restoredCogs = 0;
+
+      if (dto.disposition === 'RESTOCK' && returnItems.length > 0) {
+        let targetWhId = order.warehouse_id;
+        if (!targetWhId) {
+          const wh = await tx.warehouse.findFirst({
+            where: { company_id: companyId },
+          });
+          targetWhId = wh?.id ?? null;
+        }
+        if (targetWhId) {
+          for (const ret of returnItems) {
+            let unitCost = 0;
+            const origMov = await (tx as any).stockMovement?.findFirst?.({
+              where: {
+                company_id: companyId,
+                transaction_id: order.id,
+                transaction_type: 'POS_SALE',
+                product_id: ret.productId,
+              },
+            });
+            if (origMov && typeof (tx as any).costLayerConsumption?.findMany === 'function') {
+              const consumptions = await (tx as any).costLayerConsumption.findMany({
+                where: { stock_movement_id: origMov.id, company_id: companyId },
+              });
+              const totQ = consumptions.reduce((s: number, c: any) => s + Number(c.quantity || 0), 0);
+              const totC = consumptions.reduce((s: number, c: any) => s + Number(c.total_cost || 0), 0);
+              if (totQ > 0) unitCost = totC / totQ;
+            }
+            if (!unitCost) {
+              const prod = await tx.product.findUnique({
+                where: { id: ret.productId },
+                select: { purchase_price: true },
+              });
+              unitCost = Number(prod?.purchase_price || 0);
+            }
+
+            await this.inventoryService.receiveStock(tx as any, {
+              companyId,
+              warehouseId: targetWhId,
+              productId: ret.productId,
+              quantity: ret.qty,
+              unitCost,
+              referenceType: 'POS_RETURN',
+              referenceId: refundRefId,
+              description: `POS Return ${order.order_number}: ${dto.reason}`,
+              userId,
+            });
+            restoredCogs += unitCost * ret.qty;
+          }
+        }
+      }
+
+      restoredCogs = this.roundMoney(restoredCogs);
+      if (restoredCogs > 0) {
+        await this.eventEmitter.emitAsync(
+          'inventory.valuation',
+          new InventoryValuationEvent(
+            companyId,
+            refundRefId,
+            `VAL-POS-RET-${refundRefId}`,
+            new Date(),
+            {
+              type: 'SALES_RETURN_COGS',
+              totalValue: restoredCogs,
+              description: `COGS Reversal for POS Return ${order.order_number}`,
+              userId,
+            },
+            tx as any,
+          ),
+        );
+      }
+
+      // Cash Out + GL Revenue Return & Cash Reversal
+      const origFinTx = await (tx as any).financeTransaction?.findFirst?.({
+        where: { company_id: companyId, reference_type: 'POS', reference_id: order.id },
+      });
+      const cashAccount = origFinTx?.cash_account_id
+        ? await tx.cashAccount.findFirst({
+            where: { id: origFinTx.cash_account_id, company_id: companyId },
+          })
+        : await tx.cashAccount.findFirst({
+            where: { company_id: companyId, status: true, deleted_at: null },
+            orderBy: { created_at: 'asc' },
+          });
+
+      if (cashAccount) {
+        const trxNo = await this.sequenceService.generateNumber(
+          tx,
+          companyId,
+          'TRX',
+          'TRX',
+        );
+        await tx.financeTransaction.create({
+          data: {
+            company_id: companyId,
+            cash_account_id: cashAccount.id,
+            transaction_no: trxNo,
+            transaction_type: 'Cash Out',
+            transaction_date: new Date(),
+            total_amount: refundAmount,
+            reference_type: 'POS_RETURN',
+            reference_id: refundRefId,
+            description: `Refund POS #${order.order_number}: ${dto.reason}`,
+            status: 'COMPLETED',
+            created_by: userId,
+          },
+        });
+
+        let cashCoaId = cashAccount.chart_of_account_id;
+        if (!cashCoaId && typeof (tx as any).chartOfAccount?.findFirst === 'function') {
+          const coa = await tx.chartOfAccount.findFirst({
+            where: {
+              company_id: companyId,
+              account_code: { in: ['1-10001', '1-10002', '1-1001', '1000'] },
+            },
+          });
+          if (coa) {
+            cashCoaId = coa.id;
+            await tx.cashAccount.update({
+              where: { id: cashAccount.id },
+              data: { chart_of_account_id: coa.id },
+            });
+          }
+        }
+
+        if (this.glService && cashCoaId && typeof (tx as any).chartOfAccount?.findFirst === 'function') {
+          let returnCoa: any = null;
+          for (const code of ['4-40200', '4-1100', '4100', '4-40001']) {
+            returnCoa = await tx.chartOfAccount.findFirst({
+              where: { company_id: companyId, account_code: code },
+            });
+            if (returnCoa) break;
+          }
+          if (!returnCoa) {
+            returnCoa = await tx.chartOfAccount.findFirst({
+              where: {
+                company_id: companyId,
+                account_name: { contains: 'Retur', mode: 'insensitive' },
+              },
+            });
+          }
+
+          if (returnCoa) {
+            const refundTax =
+              Number(order.total_amount) > 0 && Number(order.tax || 0) > 0
+                ? this.roundMoney(refundAmount * (Number(order.tax) / Number(order.total_amount)))
+                : 0;
+            const refundNetRev = this.roundMoney(refundAmount - refundTax);
+
+            const jItems: Array<{ accountId: string; debit: number; credit: number }> = [
+              { accountId: returnCoa.id, debit: refundNetRev, credit: 0 },
+              { accountId: cashCoaId, debit: 0, credit: refundAmount },
+            ];
+            if (refundTax > 0.005) {
+              const outTaxCoa = await tx.chartOfAccount.findFirst({
+                where: {
+                  company_id: companyId,
+                  account_code: { in: ['2-20500', '2-20200'] },
+                },
+              });
+              if (outTaxCoa) {
+                jItems.push({ accountId: outTaxCoa.id, debit: refundTax, credit: 0 });
+              } else {
+                jItems[0].debit = refundAmount;
+              }
+            }
+
+            await this.glService.createJournalEntryWithinTx(tx as any, {
+              companyId,
+              userId,
+              entryDate: new Date(),
+              referenceType: 'POS_RETURN',
+              referenceId: refundRefId,
+              description: `Retur Penjualan POS ${order.order_number}: ${dto.reason}`,
+              items: jItems,
+            });
+          }
+        }
+      }
+
+      const newCumulativeRefund = this.roundMoney(
+        previouslyRefundedAmount + refundAmount,
+      );
+      const isFullRefund =
+        newCumulativeRefund >= Number(order.total_amount) - 0.01;
 
       const updated = await tx.salesOrder.update({
         where: { id: order.id },
         data: {
-          status: dto.refundAmount >= Number(order.total_amount) - 0.01 ? 'RETURNED' : 'PARTIALLY_RETURNED',
-          payment_status: dto.refundAmount >= Number(order.total_amount) - 0.01 ? 'REFUNDED' : 'PARTIALLY_REFUNDED',
+          status: isFullRefund ? 'RETURNED' : 'PARTIALLY_RETURNED',
+          payment_status: isFullRefund ? 'REFUNDED' : 'PARTIALLY_REFUNDED',
         },
       });
 
@@ -659,7 +1045,10 @@ export class PosService {
           entity: 'SalesOrder',
           entity_id: order.id,
           after_data: {
-            refundAmount: dto.refundAmount,
+            refundRefId,
+            refundAmount,
+            restoredCogs,
+            items: returnItems,
             reason: dto.reason,
             disposition: dto.disposition,
           },

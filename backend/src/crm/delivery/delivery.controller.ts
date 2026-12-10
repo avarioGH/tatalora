@@ -24,17 +24,24 @@ export class DeliveryController {
 
   @Permissions('delivery.create')
   @Post(':soId')
-  create(@Request() req, @Param('soId') soId: string, @Body() data: any) {
+  create(@Request() req: any, @Param('soId') soId: string, @Body() data: any) {
     const compId = req.user.company_id || req.user.companyId;
-    return this.service.create(compId, soId, data);
+    const userId = req.user.userId || req.user.id;
+    return this.service.create(compId, soId, data, userId);
   }
 
   @Permissions('delivery.view')
   @Get()
-  async findAll(@Request() req) {
+  async findAll(@Request() req: any, @Query('status') status?: string) {
     const compId = req.user.company_id || req.user.companyId;
+    const where: any = { company_id: compId };
+    if (status === 'PENDING') {
+      where.status = { in: ['WAITING', 'READY', 'DRAFT'] };
+    } else if (status) {
+      where.status = status;
+    }
     const data = await this.prisma.deliveryOrder.findMany({
-      where: { company_id: compId },
+      where,
       include: {
         sales_order: {
           include: { customer: true },
@@ -43,7 +50,7 @@ export class DeliveryController {
           include: { product: true },
         },
       },
-      orderBy: { created_at: 'desc' },
+      orderBy: [{ delivery_date: 'desc' }, { created_at: 'desc' }],
     });
     return { data };
   }

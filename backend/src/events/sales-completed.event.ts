@@ -10,8 +10,12 @@ export class SalesCompletedEvent {
   sourceEntityId: string;
   payload: {
     totalAmount: number;
+    subtotalAmount?: number;
+    taxAmount?: number;
+    serviceFeeAmount?: number;
     paidAmount?: number;
     paymentMethod: string;
+    cashAccountId?: string;
     userId: string;
   };
   tx?: Prisma.TransactionClient; // Passing transaction for ACID compliance

@@ -68,14 +68,28 @@ export class CoaService {
 
     for (const item of standardCOA) {
       let dbType = await (tx as any).accountType.findFirst({
-        where: { company_id: companyId, name: item.type },
+        where: {
+          company_id: companyId,
+          name: item.type,
+          normal_balance: item.normal,
+        },
       });
       if (!dbType) {
+        const baseCode = item.type
+          .toUpperCase()
+          .replace(/[^A-Z0-9]/g, '')
+          .substring(0, 8);
+        const existingWithCode = await (tx as any).accountType.findFirst({
+          where: { company_id: companyId, code: baseCode },
+        });
+        const uniqueCode = existingWithCode
+          ? `${baseCode.substring(0, 7)}${item.normal === 'Credit' ? '_CR' : '_DR'}`
+          : baseCode;
         dbType = await (tx as any).accountType.create({
           data: {
             company_id: companyId,
             name: item.type,
-            code: item.type.toUpperCase().replace(/[^A-Z0-9]/g, '').substring(0, 10),
+            code: uniqueCode,
             normal_balance: item.normal,
           },
         });

@@ -46,21 +46,82 @@ export class AnalyticsService {
       }
     });
 
-    const cashFlow = realCashIn;
-    
+    const cashAccounts = await this.prisma.cashAccount.findMany({
+      where: { company_id: companyId, status: true, deleted_at: null },
+      select: { current_balance: true },
+    });
+    const cashPosition =
+      cashAccounts.length > 0
+        ? Math.round(
+            cashAccounts.reduce((s, ca) => s + Number(ca.current_balance || 0), 0) * 100,
+          ) / 100
+        : realCashIn - realCashOut;
+
     // Get canonical Accrual P&L from GL
     const pnl = await this.finance.getProfitLossReport(companyId, firstDayOfMonth, new Date());
-      const netProfit = pnl.netProfit;
-      
-      const monthAgg = await this.prisma.salesOrder.aggregate({
-        where: { ...whereBase, order_date: { gte: firstDayOfMonth } },
-        _sum: { total_amount: true }
-      });
-      const currentRevenue = monthAgg._sum.total_amount || 0;
+    const netProfit = pnl.netProfit;
 
-    // Inventory Value
-    const stocks = await this.prisma.warehouseStock.findMany({ where: warehouseId && warehouseId !== 'all' ? { company_id: companyId, warehouse_id: warehouseId } : { company_id: companyId }, include: { product: true } });
-    const inventoryValue = stocks.reduce((sum, s) => sum + ((s.current_stock || 0) * (s.product?.purchase_price || 0)), 0);
+    // Revenue from canonical Accrual GL P&L (netRevenue) when posted, or posted SalesOrders/Invoices
+    const monthAgg = await this.prisma.salesOrder.aggregate({
+      where: {
+        ...whereBase,
+        status: { notIn: ['CANCELLED', 'DRAFT'] },
+        order_date: { gte: firstDayOfMonth },
+      },
+      _sum: { total_amount: true },
+    });
+    const currentRevenue =
+      pnl.netRevenue > 0 ? pnl.netRevenue : monthAgg._sum.total_amount || 0;
+
+    // Inventory Value: authoritative FIFO remaining layers first, fallback to WarehouseStock * purchase_price for products without layers
+    const stocks = await this.prisma.warehouseStock.findMany({
+      where:
+        warehouseId && warehouseId !== 'all'
+          ? { company_id: companyId, warehouse_id: warehouseId }
+          : { company_id: companyId },
+      include: { product: true },
+    });
+    const fifoLayers = await (this.prisma as any).inventoryCostLayer?.findMany?.({
+      where:
+        warehouseId && warehouseId !== 'all'
+          ? {
+              company_id: companyId,
+              warehouse_id: warehouseId,
+              remaining_quantity: { gt: 0 },
+            }
+          : { company_id: companyId, remaining_quantity: { gt: 0 } },
+    });
+
+    let inventoryValue = 0;
+    const productsWithFifo = new Set<string>();
+    if (Array.isArray(fifoLayers)) {
+      for (const fl of fifoLayers) {
+        productsWithFifo.add(`${fl.warehouse_id}:${fl.product_id}`);
+        inventoryValue +=
+          Number(fl.remaining_quantity || 0) * Number(fl.unit_cost || 0);
+      }
+    }
+    for (const s of stocks) {
+      if (!productsWithFifo.has(`${s.warehouse_id}:${s.product_id}`)) {
+        inventoryValue +=
+          Number(s.current_stock || 0) * Number(s.product?.purchase_price || 0);
+      }
+    }
+    inventoryValue = Math.round(inventoryValue * 100) / 100;
+
+    const lowStock = stocks
+      .filter((s) => {
+        const threshold = Number((s as any).min_stock ?? (s.product as any)?.min_stock ?? 5);
+        return Number(s.current_stock || 0) <= threshold;
+      })
+      .slice(0, 10)
+      .map((s) => ({
+        productId: s.product_id,
+        name: s.product?.name || 'Produk',
+        warehouseId: s.warehouse_id,
+        currentStock: Number(s.current_stock || 0),
+        minStock: Number((s as any).min_stock ?? (s.product as any)?.min_stock ?? 5),
+      }));
 
     // Top Customers
     const topCustAgg = await this.prisma.salesOrder.groupBy({
@@ -162,20 +223,22 @@ export class AnalyticsService {
     return {
       currentRevenue,
       netProfit,
-      cashPosition: cashFlow,
+      cashPosition,
+      monthlyCashIn: Math.round(realCashIn * 100) / 100,
+      monthlyCashOut: Math.round(realCashOut * 100) / 100,
       inventoryValue,
       comparison: {
-        revenuePercentage: 100,
-        profitPercentage: 100,
-        cashFlowPercentage: 100,
-        inventoryPercentage: 0,
+        revenuePercentage: currentRevenue > 0 ? 100 : 0,
+        profitPercentage: netProfit !== 0 ? 100 : 0,
+        cashFlowPercentage: cashPosition > 0 ? 100 : 0,
+        inventoryPercentage: inventoryValue > 0 ? 100 : 0,
       },
       chartData: { 
         sales: chartDataArray.map(d => ({ date: d.date, sales: d.revenue, profit: d.profit })), 
         cashflow: chartDataArray.map(d => ({ name: d.date, income: d.cashIn, expense: d.cashOut })) 
       },
       topProducts,
-      lowStock: [],
+      lowStock,
       topCustomers,
     };
   }

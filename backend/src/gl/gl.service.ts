@@ -1,7 +1,7 @@
 import { PrismaService } from '../prisma/prisma.service';
-import { Logger } from '@nestjs/common';
-import { Injectable } from '@nestjs/common';
+import { Logger, Optional, BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { CoaService } from '../accounting/coa.service';
 
 export interface CreateJournalDto {
   companyId: string;
@@ -14,14 +14,185 @@ export interface CreateJournalDto {
     accountId: string;
     debit: number;
     credit: number;
+    description?: string;
   }[];
 }
+
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 @Injectable()
 export class GlService {
   private readonly logger = new Logger(GlService.name);
 
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    @Optional() private coaService?: CoaService,
+  ) {}
+
+  private roundMoney(val: number): number {
+    return Math.round(Number(val || 0) * 100) / 100;
+  }
+
+  /**
+   * Resolves a valid User UUID for audit/FK constraints (`JournalEntry.created_by`, etc.).
+   * Replaces unsafe `'000000000000000000000000'` fallbacks that violate PostgreSQL UUID FKs.
+   */
+  async resolveActorUserId(
+    tx: any,
+    companyId: string,
+    candidateUserId?: string,
+  ): Promise<string> {
+    if (
+      candidateUserId &&
+      UUID_REGEX.test(candidateUserId) &&
+      candidateUserId !== '00000000-0000-0000-0000-000000000001'
+    ) {
+      const existing = await tx.user?.findFirst?.({
+        where: { id: candidateUserId },
+        select: { id: true },
+      });
+      if (existing?.id) return existing.id;
+    }
+
+    const activeUser = await tx.user?.findFirst?.({
+      where: { company_id: companyId, status: true },
+      orderBy: { created_at: 'asc' },
+      select: { id: true },
+    });
+    if (activeUser?.id) return activeUser.id;
+
+    const anyCompanyUser = await tx.user?.findFirst?.({
+      where: { company_id: companyId },
+      select: { id: true },
+    });
+    if (anyCompanyUser?.id) return anyCompanyUser.id;
+
+    throw new BadRequestException(
+      'No valid company user found to record accounting journal entry.',
+    );
+  }
+
+  /**
+   * Returns active Chart of Accounts with real aggregated balances computed from posted JournalEntryItems,
+   * including parent/header rollups. Automatically bootstraps standard PSAK COA if empty.
+   */
+  async getAccountsWithBalances(companyId: string) {
+    let accounts = await this.prisma.chartOfAccount.findMany({
+      where: { company_id: companyId, status: true },
+      include: {
+        account_type: true,
+        parent: true,
+      },
+      orderBy: { account_code: 'asc' },
+    });
+
+    if (accounts.length === 0 && this.coaService) {
+      await this.coaService.ensureStandardAccounts(this.prisma as any, companyId);
+      accounts = await this.prisma.chartOfAccount.findMany({
+        where: { company_id: companyId, status: true },
+        include: {
+          account_type: true,
+          parent: true,
+        },
+        orderBy: { account_code: 'asc' },
+      });
+    }
+
+    const aggMap = new Map<string, { debit: number; credit: number }>();
+
+    if (typeof this.prisma.journalEntryItem?.groupBy === 'function') {
+      const grouped = await this.prisma.journalEntryItem.groupBy({
+        by: ['account_id'],
+        where: {
+          journal_entry: {
+            company_id: companyId,
+            status: { in: ['Posted', 'Reversed'] },
+          },
+        },
+        _sum: { debit: true, credit: true },
+      });
+      for (const row of grouped) {
+        aggMap.set(row.account_id, {
+          debit: Number(row._sum?.debit || 0),
+          credit: Number(row._sum?.credit || 0),
+        });
+      }
+    } else {
+      const items = await this.prisma.journalEntryItem.findMany({
+        where: {
+          journal_entry: {
+            company_id: companyId,
+            status: { in: ['Posted', 'Reversed'] },
+          },
+        },
+      });
+      for (const item of items) {
+        const prev = aggMap.get(item.account_id) || { debit: 0, credit: 0 };
+        prev.debit += Number(item.debit || 0);
+        prev.credit += Number(item.credit || 0);
+        aggMap.set(item.account_id, prev);
+      }
+    }
+
+    const directMap = new Map<
+      string,
+      { debit: number; credit: number; directBalance: number }
+    >();
+    const childrenMap = new Map<string, string[]>();
+
+    for (const acc of accounts) {
+      const sums = aggMap.get(acc.id) || { debit: 0, credit: 0 };
+      const normal =
+        acc.account_type?.normal_balance?.toUpperCase() === 'CREDIT'
+          ? 'Credit'
+          : 'Debit';
+      const directBalance = this.roundMoney(
+        normal === 'Credit' ? sums.credit - sums.debit : sums.debit - sums.credit,
+      );
+      directMap.set(acc.id, {
+        debit: this.roundMoney(sums.debit),
+        credit: this.roundMoney(sums.credit),
+        directBalance,
+      });
+      if (acc.parent_id) {
+        const list = childrenMap.get(acc.parent_id) || [];
+        list.push(acc.id);
+        childrenMap.set(acc.parent_id, list);
+      }
+    }
+
+    const computedBalance = new Map<string, number>();
+    const computeTotal = (accId: string, visited: Set<string>): number => {
+      if (computedBalance.has(accId)) return computedBalance.get(accId)!;
+      if (visited.has(accId)) return directMap.get(accId)?.directBalance || 0;
+      visited.add(accId);
+
+      let total = directMap.get(accId)?.directBalance || 0;
+      const children = childrenMap.get(accId) || [];
+      for (const childId of children) {
+        total = this.roundMoney(total + computeTotal(childId, visited));
+      }
+      computedBalance.set(accId, total);
+      return total;
+    };
+
+    return accounts.map((acc) => {
+      const stats = directMap.get(acc.id) || {
+        debit: 0,
+        credit: 0,
+        directBalance: 0,
+      };
+      const balance = computeTotal(acc.id, new Set<string>());
+      return {
+        ...acc,
+        total_debit: stats.debit,
+        total_credit: stats.credit,
+        direct_balance: stats.directBalance,
+        balance,
+      };
+    });
+  }
 
   /**
    * Helper function to create Journal Entry within an existing Prisma Transaction.
@@ -71,8 +242,12 @@ export class GlService {
       );
     }
 
-    const totalDebit = data.items.reduce((sum, item) => sum + item.debit, 0);
-    const totalCredit = data.items.reduce((sum, item) => sum + item.credit, 0);
+    const totalDebit = this.roundMoney(
+      data.items.reduce((sum, item) => sum + Number(item.debit || 0), 0),
+    );
+    const totalCredit = this.roundMoney(
+      data.items.reduce((sum, item) => sum + Number(item.credit || 0), 0),
+    );
 
     if (totalDebit <= 0 || totalCredit <= 0) {
       throw new Error(
@@ -81,23 +256,33 @@ export class GlService {
     }
 
     const hasNegative = data.items.some(
-      (item) => item.debit < 0 || item.credit < 0,
+      (item) => Number(item.debit || 0) < 0 || Number(item.credit || 0) < 0,
     );
     if (hasNegative) {
       throw new Error(`Journal Entry lines cannot be negative.`);
     }
 
-    if (totalDebit !== totalCredit) {
+    if (Math.abs(totalDebit - totalCredit) > 0.01) {
       throw new Error(
         `Journal Entry is unbalanced. Debit: ${totalDebit}, Credit: ${totalCredit}`,
       );
     }
 
+    const actorUserId = await this.resolveActorUserId(
+      tx,
+      data.companyId,
+      data.userId || (data as any).created_by,
+    );
+    const randomSuffix = Math.random()
+      .toString(36)
+      .substring(2, 6)
+      .toUpperCase();
+
     // 2. Create Journal Header
     const journal = await tx.journalEntry.create({
       data: {
         company_id: data.companyId,
-        journal_no: `JNL-${Date.now()}`,
+        journal_no: `JNL-${Date.now()}-${randomSuffix}`,
         journal_date: data.entryDate,
         reference_type: data.referenceType,
         reference_id: data.referenceId,
@@ -107,7 +292,7 @@ export class GlService {
             : undefined,
         description: data.description,
         status: 'Posted',
-        created_by: data.userId || (data as any).created_by || '000000000000000000000000',
+        created_by: actorUserId,
       },
     });
 
@@ -115,13 +300,16 @@ export class GlService {
     const cashDeltas = new Map<string, number>();
 
     for (const item of data.items) {
-      if (item.debit > 0 || item.credit > 0) {
+      const debitVal = this.roundMoney(item.debit);
+      const creditVal = this.roundMoney(item.credit);
+      if (debitVal > 0 || creditVal > 0) {
         await tx.journalEntryItem.create({
           data: {
             journal_entry_id: journal.id,
             account_id: item.accountId,
-            debit: item.debit,
-            credit: item.credit,
+            debit: debitVal,
+            credit: creditVal,
+            description: item.description,
           },
         });
 
@@ -138,15 +326,15 @@ export class GlService {
             include: { account_type: true },
           });
 
-          let diff = item.debit - item.credit;
+          let diff = debitVal - creditVal;
           if (coa?.account_type?.normal_balance === 'Credit') {
-            diff = item.credit - item.debit;
+            diff = creditVal - debitVal;
           }
 
           for (const cashAcc of cashAccounts) {
             cashDeltas.set(
               cashAcc.id,
-              (cashDeltas.get(cashAcc.id) || 0) + diff,
+              this.roundMoney((cashDeltas.get(cashAcc.id) || 0) + diff),
             );
           }
         }

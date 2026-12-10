@@ -37,8 +37,8 @@ export default function HomeLauncher() {
     const fetchPriorities = async () => {
       try {
         const [salesRes, purRes, prodRes, delRes, appRes] = await Promise.allSettled([
-          api.get('/sales/invoices?status=UNPAID'),
-          api.get('/purchasing/invoices?status=UNPAID'),
+          api.get('/finance/invoices?type=AR&limit=100'),
+          api.get('/finance/invoices?type=AP&limit=100'),
           api.get('/inventory/products'),
           api.get('/sales/deliveries?status=PENDING'),
           api.get('/approval/count')
@@ -52,26 +52,34 @@ export default function HomeLauncher() {
 
         const today = new Date()
 
-        if (salesRes.status === 'fulfilled' && Array.isArray(salesRes.value?.data)) {
-          overdueS = salesRes.value.data.filter((inv: any) => {
+        const extractList = (res: any) =>
+          Array.isArray(res?.data) ? res.data : (res?.data?.data || [])
+
+        if (salesRes.status === 'fulfilled') {
+          overdueS = extractList(salesRes.value).filter((inv: any) => {
             const due = inv.due_date ? new Date(inv.due_date) : null
-            return due && due < today && inv.payment_status !== 'PAID'
+            return due && due < today && inv.status !== 'PAID' && inv.status !== 'CANCELLED'
           }).length
         }
 
-        if (purRes.status === 'fulfilled' && Array.isArray(purRes.value?.data)) {
-          overdueP = purRes.value.data.filter((inv: any) => {
+        if (purRes.status === 'fulfilled') {
+          overdueP = extractList(purRes.value).filter((inv: any) => {
             const due = inv.due_date ? new Date(inv.due_date) : null
-            return due && due < today && inv.payment_status !== 'PAID'
+            return due && due < today && inv.status !== 'PAID' && inv.status !== 'CANCELLED'
           }).length
         }
 
-        if (prodRes.status === 'fulfilled' && Array.isArray(prodRes.value?.data)) {
-          negStock = prodRes.value.data.filter((p: any) => (Number(p.stock || 0) < 0)).length
+        if (prodRes.status === 'fulfilled') {
+          negStock = extractList(prodRes.value).filter((p: any) => {
+            const totalStock = Array.isArray(p.warehouse_stocks)
+              ? p.warehouse_stocks.reduce((s: number, ws: any) => s + Number(ws.current_stock || 0), 0)
+              : Number(p.stock || 0)
+            return totalStock < 0
+          }).length
         }
 
-        if (delRes.status === 'fulfilled' && Array.isArray(delRes.value?.data)) {
-          pendDel = delRes.value.data.length
+        if (delRes.status === 'fulfilled') {
+          pendDel = extractList(delRes.value).length
         }
 
         if (appRes.status === 'fulfilled' && typeof appRes.value?.data === 'number') {

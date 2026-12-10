@@ -397,12 +397,13 @@ export default function CreateSalesInvoicePage() {
         })
       }
 
-      const res = await api.post("/finance/invoices", payload)
-      if (shouldPost && res.data?.id) {
-        await api.post(`/finance/invoices/${res.data.id}/post`).catch(console.error)
-      }
+      await api.post("/finance/invoices", payload)
 
-      alert("Penagihan Penjualan berhasil dibuat!")
+      alert(
+        shouldPost
+          ? "Penagihan Penjualan berhasil dibuat & diposting ke Buku Besar!"
+          : "Draf Penagihan Penjualan berhasil disimpan."
+      )
       router.push("/sales?tab=Penagihan")
     } catch (err: any) {
       console.error(err)

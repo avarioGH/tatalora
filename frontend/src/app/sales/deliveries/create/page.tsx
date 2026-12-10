@@ -6,7 +6,7 @@ import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge } from '@/components/ui/badge'
-import { ArrowLeft, Save, Truck, Info, Calendar, MapPin, Warehouse } from 'lucide-react'
+import { ArrowLeft, Save, Truck, Info, Calendar, MapPin, Warehouse, CheckCircle2 } from 'lucide-react'
 
 export default function CreateDeliveryPage() {
   const router = useRouter()
@@ -123,7 +123,7 @@ export default function CreateDeliveryPage() {
     setItemsToDeliver(itemsToDeliver.map(i => i.productId === productId ? { ...i, qty } : i))
   }
 
-  const handleSave = async () => {
+  const handleSave = async (autoValidate: boolean = true) => {
     if (!selectedSoId) return alert('Pilih Sales Order terlebih dahulu')
     if (itemsToDeliver.length === 0) return alert('Tidak ada barang yang bisa dikirim')
     if (itemsToDeliver.some(i => i.qty < 0 || i.qty > i.remainingQty)) return alert('Qty pengiriman tidak valid (tidak boleh negatif atau melebihi sisa pesanan)')
@@ -141,9 +141,14 @@ export default function CreateDeliveryPage() {
         warehouseId: sourceWarehouseId,
         driverName,
         vehiclePlate,
-        containerNumber
+        containerNumber,
+        autoValidate,
       })
-      alert('Surat Jalan (DO) berhasil dibuat! Stok gudang otomatis diperbarui.')
+      alert(
+        autoValidate
+          ? 'Surat Jalan (DO) berhasil divalidasi! Stok gudang dikurangi sesuai FIFO dan HPP tercatat ke Buku Besar.'
+          : 'Draf Surat Jalan (DO) tersimpan (WAITING). Klik "Validasi" pada daftar pengiriman saat barang siap dikirim untuk memotong stok.'
+      )
       router.push('/sales?tab=Pengiriman')
     } catch (err: any) {
       alert('Gagal: ' + ((err.response?.data?.error?.message || err.response?.data?.message) || err.message))
@@ -262,7 +267,7 @@ export default function CreateDeliveryPage() {
 
           <div className="p-3 bg-blue-500/10 border border-blue-500/20 rounded-lg flex items-center gap-2 text-xs text-blue-700 dark:text-blue-300">
             <Info className="w-4 h-4 shrink-0" />
-            <span>Pencatatan Surat Jalan (DO) ini otomatis mengurangi saldo fisik persediaan di gudang sumber yang dipilih setelah disimpan.</span>
+            <span>Pilih <strong>Buat &amp; Kirim Sekarang</strong> untuk langsung memotong saldo stok gudang &amp; mencatat jurnal HPP (COGS), atau <strong>Simpan Draf</strong> untuk menerbitkan Surat Jalan status WAITING terlebih dahulu.</span>
           </div>
         </CardContent>
       </Card>
@@ -325,9 +330,21 @@ export default function CreateDeliveryPage() {
                 </tbody>
               </table>
             </div>
-            <div className="mt-6 flex justify-end">
-              <Button onClick={handleSave} disabled={loading || itemsToDeliver.length === 0} className="gap-2">
-                {loading ? 'Memproses...' : <><Save className="w-4 h-4" /> Simpan Surat Jalan</>}
+            <div className="mt-6 flex flex-wrap justify-end gap-3">
+              <Button
+                variant="outline"
+                onClick={() => handleSave(false)}
+                disabled={loading || itemsToDeliver.length === 0}
+                className="gap-2"
+              >
+                {loading ? 'Memproses...' : <><Save className="w-4 h-4" /> Simpan Draf (Waiting)</>}
+              </Button>
+              <Button
+                onClick={() => handleSave(true)}
+                disabled={loading || itemsToDeliver.length === 0}
+                className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white"
+              >
+                {loading ? 'Memproses...' : <><CheckCircle2 className="w-4 h-4" /> Buat &amp; Kirim Sekarang (Potong Stok)</>}
               </Button>
             </div>
           </CardContent>

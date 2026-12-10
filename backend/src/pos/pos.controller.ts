@@ -124,6 +124,7 @@ export class PosController {
       refundAmount: number;
       reason: string;
       disposition: 'RESTOCK' | 'DAMAGED';
+      items?: Array<{ productId: string; qty: number }>;
     },
   ) {
     const companyId = req.user.company_id || req.user.companyId;

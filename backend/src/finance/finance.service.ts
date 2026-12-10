@@ -129,11 +129,68 @@ export class FinanceService {
         },
       });
 
-      // 2. Update cash account balance
-      await tx.cashAccount.update({
+      // 2. Link / resolve CashAccount COA & Post GL Double Entry (avoiding double CashAccount balance updates)
+      let accountRecord = await tx.cashAccount.findUnique({
         where: { id: cashAccountId },
-        data: { current_balance: { increment: data.amount } },
       });
+
+      if (accountRecord && !accountRecord.chart_of_account_id) {
+        const coaMatch = await tx.chartOfAccount.findFirst({
+          where: {
+            company_id: data.companyId,
+            account_code: {
+              in:
+                accountRecord.account_type === 'Cash'
+                  ? ['1-10001', '1-1001', '1000']
+                  : ['1-10002', '1-1002', '1001'],
+            },
+          },
+        });
+        if (coaMatch) {
+          accountRecord = await tx.cashAccount.update({
+            where: { id: cashAccountId },
+            data: { chart_of_account_id: coaMatch.id },
+          });
+        }
+      }
+
+      if (!creditId) {
+        const defaultIncomeCoa = await tx.chartOfAccount.findFirst({
+          where: {
+            company_id: data.companyId,
+            account_code: { in: ['7-70099', '8-80001', '4-40001'] },
+          },
+        });
+        if (defaultIncomeCoa) creditId = defaultIncomeCoa.id;
+      }
+
+      if (accountRecord?.chart_of_account_id && creditId) {
+        debitId = debitId || accountRecord.chart_of_account_id;
+        await this.glService.createJournalEntryWithinTx(tx as any, {
+          companyId: data.companyId,
+          userId: data.userId,
+          entryDate: data.transactionDate,
+          referenceType: 'FINANCE',
+          referenceId: transaction.id,
+          description: `Cash In: ${data.description || data.transactionNo}`,
+          items: [
+            { accountId: debitId, debit: data.amount, credit: 0 },
+            { accountId: creditId, debit: 0, credit: data.amount },
+          ],
+        });
+      }
+
+      // Only manually adjust CashAccount.current_balance if GL did not already update it via chart_of_account_id
+      const glUpdatedCash =
+        Boolean(accountRecord?.chart_of_account_id) &&
+        Boolean(creditId) &&
+        debitId === accountRecord?.chart_of_account_id;
+      if (!glUpdatedCash) {
+        await tx.cashAccount.update({
+          where: { id: cashAccountId },
+          data: { current_balance: { increment: data.amount } },
+        });
+      }
 
       // 3. Audit Log
       await tx.auditLog.create({
@@ -145,25 +202,6 @@ export class FinanceService {
           entity_id: transaction.id,
         },
       });
-
-      // 4. Generate GL Double Entry (only if CoA accounts are configured)
-      const accountRecord = await tx.cashAccount.findUnique({
-        where: { id: cashAccountId },
-      });
-      if (accountRecord?.chart_of_account_id && creditId) {
-        debitId = debitId || accountRecord.chart_of_account_id;
-        await this.glService.createJournalEntryWithinTx(tx as any, {
-          companyId: data.companyId,
-          entryDate: data.transactionDate,
-          referenceType: 'FINANCE',
-          referenceId: transaction.id,
-          description: `Cash In: ${data.description}`,
-          items: [
-            { accountId: debitId, debit: data.amount, credit: 0 },
-            { accountId: creditId, debit: 0, credit: data.amount },
-          ],
-        });
-      }
 
       return transaction;
     });
@@ -246,28 +284,65 @@ export class FinanceService {
         },
       });
 
-      // 2. Update cash account balance
-      await tx.cashAccount.update({
+      // 2. GL Double Entry (only update CashAccount manually if GL does not already update mapped COA)
+      let accountRecord = await tx.cashAccount.findUnique({
         where: { id: cashAccountId },
-        data: { current_balance: { decrement: data.amount } },
       });
 
-      // 3. GL Double Entry (only if CoA accounts are configured)
-      const accountRecord = await tx.cashAccount.findUnique({
-        where: { id: cashAccountId },
-      });
+      if (accountRecord && !accountRecord.chart_of_account_id) {
+        const coaMatch = await tx.chartOfAccount.findFirst({
+          where: {
+            company_id: data.companyId,
+            account_code: {
+              in:
+                accountRecord.account_type === 'Cash'
+                  ? ['1-10001', '1-1001', '1000']
+                  : ['1-10002', '1-1002', '1001'],
+            },
+          },
+        });
+        if (coaMatch) {
+          accountRecord = await tx.cashAccount.update({
+            where: { id: cashAccountId },
+            data: { chart_of_account_id: coaMatch.id },
+          });
+        }
+      }
+
+      if (!debitId) {
+        const defaultExpenseCoa = await tx.chartOfAccount.findFirst({
+          where: {
+            company_id: data.companyId,
+            account_code: { in: ['6-60001', '6-2001', '6001', '6-60004'] },
+          },
+        });
+        if (defaultExpenseCoa) debitId = defaultExpenseCoa.id;
+      }
+
       if (accountRecord?.chart_of_account_id && debitId) {
         creditId = creditId || accountRecord.chart_of_account_id;
         await this.glService.createJournalEntryWithinTx(tx as any, {
           companyId: data.companyId,
+          userId: data.userId,
           entryDate: data.transactionDate,
           referenceType: 'FINANCE',
           referenceId: transaction.id,
-          description: `Cash Out: ${data.description}`,
+          description: `Cash Out: ${data.description || data.transactionNo}`,
           items: [
             { accountId: debitId, debit: data.amount, credit: 0 },
             { accountId: creditId, debit: 0, credit: data.amount },
           ],
+        });
+      }
+
+      const glUpdatedCash =
+        Boolean(accountRecord?.chart_of_account_id) &&
+        Boolean(debitId) &&
+        creditId === accountRecord?.chart_of_account_id;
+      if (!glUpdatedCash) {
+        await tx.cashAccount.update({
+          where: { id: cashAccountId },
+          data: { current_balance: { decrement: data.amount } },
         });
       }
 
@@ -387,26 +462,52 @@ export class FinanceService {
       const normalBalance = item.account.account_type?.normal_balance?.toUpperCase() === 'CREDIT' ? 'CREDIT' : 'DEBIT';
       const netAmount = normalBalance === 'CREDIT' ? (item.credit - item.debit) : (item.debit - item.credit);
 
-      const isRevenue = typeCode.startsWith('4') || typeName.includes('PENDAPATAN') || accountCode.startsWith('4');
-      const isCogs = typeCode.startsWith('5') || typeName.includes('HPP') || accountCode.startsWith('5');
-      const isExpense = typeCode.startsWith('6') || typeCode.startsWith('7') || typeCode.startsWith('9') || typeName.includes('BEBAN') || accountCode.startsWith('6') || accountCode.startsWith('7') || accountCode.startsWith('9');
+      const isCogs =
+        accountCode.startsWith('5') ||
+        typeCode.startsWith('5') ||
+        typeName.includes('HPP') ||
+        typeName.includes('BEBAN POKOK') ||
+        typeName.includes('COGS');
+      const isOtherIncome =
+        !isCogs &&
+        (accountCode.startsWith('7') ||
+          typeName.includes('PENDAPATAN LAIN') ||
+          (accountCode.startsWith('8') && normalBalance === 'CREDIT'));
+      const isRevenue =
+        !isCogs &&
+        !isOtherIncome &&
+        (accountCode.startsWith('4') ||
+          typeCode.startsWith('4') ||
+          (!typeName.includes('BEBAN') && typeName.includes('PENDAPATAN')) ||
+          typeName.includes('REVENUE'));
+      const isExpense =
+        !isCogs &&
+        !isOtherIncome &&
+        !isRevenue &&
+        (accountCode.startsWith('6') ||
+          accountCode.startsWith('8') ||
+          accountCode.startsWith('9') ||
+          typeCode.startsWith('6') ||
+          typeCode.startsWith('9') ||
+          typeName.includes('BEBAN'));
 
-      if (isRevenue) {
+      if (isCogs) {
+        categories.cogs.set(accountName, (categories.cogs.get(accountName) || 0) + netAmount);
+        totalCogs += netAmount;
+      } else if (isOtherIncome) {
+        categories.otherIncome.set(accountName, (categories.otherIncome.get(accountName) || 0) + netAmount);
+        totalOtherIncome += netAmount;
+      } else if (isRevenue) {
         if (typeName.includes('CONTRA') || accountName.toUpperCase().includes('RETUR') || accountName.toUpperCase().includes('DISKON')) {
-          categories.contraRevenue.set(accountName, (categories.contraRevenue.get(accountName) || 0) + netAmount);
-          totalContraRevenue += netAmount;
-        } else if (typeCode.includes('OTHER') || accountCode.startsWith('8')) {
-          categories.otherIncome.set(accountName, (categories.otherIncome.get(accountName) || 0) + netAmount);
-          totalOtherIncome += netAmount;
+          const contraAmount = Number(item.debit || 0) - Number(item.credit || 0);
+          categories.contraRevenue.set(accountName, (categories.contraRevenue.get(accountName) || 0) + contraAmount);
+          totalContraRevenue += contraAmount;
         } else {
           categories.revenue.set(accountName, (categories.revenue.get(accountName) || 0) + netAmount);
           totalRevenue += netAmount;
         }
-      } else if (isCogs) {
-        categories.cogs.set(accountName, (categories.cogs.get(accountName) || 0) + netAmount);
-        totalCogs += netAmount;
       } else if (isExpense) {
-        if (typeCode.includes('OTHER') || accountCode.startsWith('9')) {
+        if (typeCode.includes('OTHER') || accountCode.startsWith('8') || accountCode.startsWith('9') || typeName.includes('LAINNYA')) {
           categories.otherExpenses.set(accountName, (categories.otherExpenses.get(accountName) || 0) + netAmount);
           totalOtherExpenses += netAmount;
         } else {
@@ -492,46 +593,118 @@ export class FinanceService {
 
   async getBalanceSheetReport(companyId: string) {
     const items = await this.prisma.journalEntryItem.findMany({
-      where: { journal_entry: { company_id: companyId, status: { in: ['Posted', 'Reversed'] } } },
+      where: {
+        journal_entry: {
+          company_id: companyId,
+          status: { in: ['Posted', 'Reversed'] },
+        },
+      },
       include: { account: { include: { account_type: true } } },
     });
 
-    const accountsMap = new Map<string, { name: string, balance: number, type: string }>();
+    const accountsMap = new Map<
+      string,
+      { code: string; name: string; debit: number; credit: number; type: string; normal: string }
+    >();
 
     items.forEach((item) => {
       if (!item.account) return;
-      
+
       const key = item.account.id;
       if (!accountsMap.has(key)) {
-        accountsMap.set(key, { 
-          name: item.account.account_name, 
-          balance: 0, 
-          type: item.account.account_type?.name || 'Other' 
+        accountsMap.set(key, {
+          code: item.account.account_code || '',
+          name: item.account.account_name,
+          debit: 0,
+          credit: 0,
+          type: item.account.account_type?.name || 'Other',
+          normal: item.account.account_type?.normal_balance || 'Debit',
         });
       }
-      
+
       const acc = accountsMap.get(key)!;
-      const normalBalance = item.account.account_type?.normal_balance?.toUpperCase() === 'CREDIT' ? 'CREDIT' : 'DEBIT';
-      const netAmount = normalBalance === 'CREDIT' ? (item.credit - item.debit) : (item.debit - item.credit);
-      
-      acc.balance += netAmount;
+      acc.debit += Number(item.debit || 0);
+      acc.credit += Number(item.credit || 0);
     });
 
-    const report = { assets: [] as any[], liabilities: [] as any[], equity: [] as any[], totalAssets: 0, totalLiabilities: 0, totalEquity: 0 };
+    const report = {
+      assets: [] as any[],
+      liabilities: [] as any[],
+      equity: [] as any[],
+      totalAssets: 0,
+      totalLiabilities: 0,
+      totalEquity: 0,
+      currentYearEarnings: 0,
+      isBalanced: true,
+    };
+
+    const round = (n: number) => Math.round(n * 100) / 100;
+    let currentYearEarnings = 0;
 
     accountsMap.forEach((acc) => {
       const type = acc.type.toUpperCase();
-      if (type.includes('ASSET')) {
-        report.assets.push(acc);
-        report.totalAssets += acc.balance;
-      } else if (type.includes('LIABILITY') || type.includes('HUTANG')) {
-        report.liabilities.push(acc);
-        report.totalLiabilities += acc.balance;
-      } else if (type.includes('EQUITY') || type.includes('MODAL')) {
-        report.equity.push(acc);
-        report.totalEquity += acc.balance;
+      const code = acc.code;
+
+      const isAsset =
+        code.startsWith('1') ||
+        type.includes('ASSET') ||
+        type.includes('AKTIVA') ||
+        type.includes('ASET') ||
+        type.includes('KAS') ||
+        type.includes('PIUTANG') ||
+        type.includes('PERSEDIAAN');
+      const isLiability =
+        code.startsWith('2') ||
+        type.includes('LIABILITY') ||
+        type.includes('KEWAJIBAN') ||
+        type.includes('HUTANG');
+      const isEquity =
+        code.startsWith('3') ||
+        type.includes('EQUITY') ||
+        type.includes('MODAL') ||
+        type.includes('EKUITAS');
+
+      if (isAsset) {
+        const bal = round(acc.debit - acc.credit);
+        if (Math.abs(bal) >= 0.01) {
+          report.assets.push({ code: acc.code, name: acc.name, balance: bal, type: acc.type });
+        }
+        report.totalAssets += bal;
+      } else if (isLiability) {
+        const bal = round(acc.credit - acc.debit);
+        if (Math.abs(bal) >= 0.01) {
+          report.liabilities.push({ code: acc.code, name: acc.name, balance: bal, type: acc.type });
+        }
+        report.totalLiabilities += bal;
+      } else if (isEquity) {
+        const bal = round(acc.credit - acc.debit);
+        if (Math.abs(bal) >= 0.01) {
+          report.equity.push({ code: acc.code, name: acc.name, balance: bal, type: acc.type });
+        }
+        report.totalEquity += bal;
+      } else {
+        // Income statement accounts (4-* through 9-*) roll into Current Year Earnings
+        currentYearEarnings += acc.credit - acc.debit;
       }
     });
+
+    currentYearEarnings = round(currentYearEarnings);
+    if (Math.abs(currentYearEarnings) >= 0.01) {
+      report.equity.push({
+        code: '3-30003',
+        name: 'Laba (Rugi) Tahun Berjalan',
+        balance: currentYearEarnings,
+        type: 'Modal',
+      });
+      report.totalEquity += currentYearEarnings;
+    }
+
+    report.totalAssets = round(report.totalAssets);
+    report.totalLiabilities = round(report.totalLiabilities);
+    report.totalEquity = round(report.totalEquity);
+    report.currentYearEarnings = currentYearEarnings;
+    report.isBalanced =
+      Math.abs(report.totalAssets - (report.totalLiabilities + report.totalEquity)) <= 0.01;
 
     return report;
   }
@@ -731,6 +904,7 @@ export class FinanceService {
           }
 
           if (equityCoa) {
+            const actorUserId = await this.glService.resolveActorUserId(this.prisma, companyId);
             openingJournal = await this.prisma.journalEntry.create({
               data: {
                 company_id: companyId,
@@ -741,7 +915,7 @@ export class FinanceService {
                 idempotency_key: `${companyId}-OPENING_BALANCE-${ca.id}`,
                 description: `Saldo Awal Kas & Bank - ${ca.name} (${ca.code})`,
                 status: 'Posted',
-                created_by: '000000000000000000000000',
+                created_by: actorUserId,
                 items: {
                   create: [
                     {

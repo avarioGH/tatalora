@@ -80,6 +80,11 @@ export class PosCheckoutDto {
   @IsOptional()
   @IsNumber()
   @Min(0)
+  serviceFee?: number;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
   total?: number;
 
   @IsOptional()

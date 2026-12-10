@@ -502,12 +502,24 @@ export class PurchasingService {
         data: { bill_status: allFullyBilled ? 'BILLED' : 'PARTIAL' },
       });
 
+      const actorUser = await tx.user.findFirst({
+        where: { company_id: companyId, status: true },
+        orderBy: { created_at: 'asc' },
+      }) ?? await tx.user.findFirst({ where: { company_id: companyId } });
+      const actorUserId = actorUser?.id;
+
       await this.eventEmitter.emitAsync('invoice.posted', {
         companyId,
         sourceEntityId: invoice.id,
         eventId: 'EVT-' + Date.now(),
         occurredAt: new Date(),
-        payload: { type: 'VENDOR_BILL', totalAmount: invoice.total },
+        payload: {
+          type: 'VENDOR_BILL',
+          totalAmount: invoice.total,
+          subtotalAmount: invoice.subtotal,
+          taxAmount: invoice.tax,
+          userId: actorUserId,
+        },
         tx: tx as any,
       });
       return invoice;
@@ -618,6 +630,14 @@ export class PurchasingService {
 
       // Record to Cash Ledger (FinanceTransaction)
       if (accountId) {
+        const actorUser = await tx.user.findFirst({
+          where: { company_id: companyId, status: true },
+          orderBy: { created_at: 'asc' },
+        }) ?? await tx.user.findFirst({ where: { company_id: companyId } });
+        if (!actorUser?.id) {
+          throw new BadRequestException('No valid user found for company to record AP payment.');
+        }
+
         await tx.financeTransaction.create({
           data: {
             company_id: companyId,
@@ -630,7 +650,7 @@ export class PurchasingService {
             status: 'COMPLETED',
             description: `Pembayaran Hutang Supplier ${invoice.invoice_number}`,
             total_amount: payment.amount,
-            created_by: (await tx.user.findFirst({ where: { company_id: companyId } }))?.id || '000000000000000000000000',
+            created_by: actorUser.id,
           },
         });
 
@@ -646,6 +666,7 @@ export class PurchasingService {
               amount: payment.amount,
               accountId: accountId,
               referenceType: 'PAYMENT_AP',
+              userId: actorUser.id,
             },
             tx as any,
           ),

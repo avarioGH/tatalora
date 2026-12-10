@@ -167,18 +167,21 @@ export class AccountingListener {
     const expenseAccount = await this.resolveAccount(
       tx,
       event.companyId,
-      ['6-2001', '6001'],
-      ['Beban Operasional', 'Operational Expense'],
+      ['6-60001', '6-2001', '6001'],
+      ['Beban Gaji & Tunjangan', 'Beban Operasional', 'Operational Expense'],
+      'Debit',
     );
     const liabilityAccount = await this.resolveAccount(
       tx,
       event.companyId,
-      ['2-1300', '2300'],
-      ['Hutang Karyawan', 'Employee Payable'],
+      ['2-20300', '2-1300', '2300'],
+      ['Hutang Gaji & Upah', 'Hutang Karyawan', 'Employee Payable'],
+      'Credit',
     );
 
     await this.glService.createJournalEntryWithinTx(tx as any, {
       companyId: event.companyId,
+      userId: (event.payload as any).userId,
       entryDate: event.occurredAt,
       referenceType: 'EXPENSE',
       referenceId: event.sourceEntityId,
@@ -293,42 +296,80 @@ export class AccountingListener {
     )
       return;
 
-    let debitAccountId: string;
-    if (event.payload.paymentMethod === 'CASH') {
-      debitAccountId = await this.resolveAccount(
-        tx,
-        event.companyId,
-        ['1-1001', '1000'],
-        ['Kas Utama', 'Cash'],
-      );
-    } else {
-      debitAccountId = await this.resolveAccount(
-        tx,
-        event.companyId,
-        ['1-1002', '1001'],
-        ['Bank (QRIS/EDC)', 'Bank'],
-      );
+    let debitAccountId: string | undefined;
+    if (event.payload.cashAccountId) {
+      const ca = await tx.cashAccount.findFirst({
+        where: { id: event.payload.cashAccountId, company_id: event.companyId },
+      });
+      if (ca?.chart_of_account_id) {
+        debitAccountId = ca.chart_of_account_id;
+      } else if (ca) {
+        debitAccountId = await this.resolveAccount(
+          tx,
+          event.companyId,
+          event.payload.paymentMethod === 'CASH'
+            ? ['1-10001', '1-1001', '1000']
+            : ['1-10002', '1-1002', '1001'],
+          event.payload.paymentMethod === 'CASH'
+            ? ['Kas Kecil (Petty Cash)', 'Kas Utama', 'Cash']
+            : ['Rekening Bank BCA', 'Bank (QRIS/EDC)', 'Bank', ca.name],
+          'Debit',
+        );
+        await tx.cashAccount.update({
+          where: { id: ca.id },
+          data: { chart_of_account_id: debitAccountId },
+        });
+      }
     }
+
+    if (!debitAccountId) {
+      if (event.payload.paymentMethod === 'CASH') {
+        debitAccountId = await this.resolveAccount(
+          tx,
+          event.companyId,
+          ['1-10001', '1-1001', '1000'],
+          ['Kas Kecil (Petty Cash)', 'Kas Utama', 'Cash'],
+          'Debit',
+        );
+      } else {
+        debitAccountId = await this.resolveAccount(
+          tx,
+          event.companyId,
+          ['1-10002', '1-1002', '1001'],
+          ['Rekening Bank BCA', 'Bank (QRIS/EDC)', 'Bank'],
+          'Debit',
+        );
+      }
+    }
+
     const creditAccountId = await this.resolveAccount(
       tx,
       event.companyId,
-      ['4-40000', '4-1001', '4000'],
-      ['Penjualan', 'Pendapatan Penjualan POS', 'Sales Revenue'],
+      ['4-40001', '4-40000', '4-1001', '4-1000', '4000'],
+      ['Pendapatan Penjualan Produk', 'Pendapatan Penjualan', 'Penjualan', 'Pendapatan Penjualan POS', 'Sales Revenue'],
       'Credit',
     );
 
     const items: any[] = [];
-    
+
     // Piutang account for any unpaid balance
     const arAccountId = await this.resolveAccount(
       tx,
       event.companyId,
-      ['1-10100', '1-1004', '1102', 'Piutang'],
-      ['Piutang Usaha', 'Accounts Receivable']
+      ['1-10100', '1-1200', '1200', '1-1004', '1102'],
+      ['Piutang Usaha (AR)', 'Piutang Usaha', 'Accounts Receivable'],
+      'Debit',
     );
 
-    const paidAmount = event.payload.paidAmount !== undefined ? event.payload.paidAmount : event.payload.totalAmount;
-    const unpaidAmount = event.payload.totalAmount - paidAmount;
+    const totalAmount = Math.round(Number(event.payload.totalAmount || 0) * 100) / 100;
+    const taxAmount = Math.round(Number(event.payload.taxAmount || 0) * 100) / 100;
+    const revenueAmount = Math.round((totalAmount - taxAmount) * 100) / 100;
+
+    const paidAmount =
+      event.payload.paidAmount !== undefined
+        ? Math.round(Number(event.payload.paidAmount) * 100) / 100
+        : totalAmount;
+    const unpaidAmount = Math.round((totalAmount - paidAmount) * 100) / 100;
 
     if (paidAmount > 0) {
       items.push({
@@ -338,7 +379,7 @@ export class AccountingListener {
       });
     }
 
-    if (unpaidAmount > 0) {
+    if (unpaidAmount > 0.005) {
       items.push({
         accountId: arAccountId,
         debit: unpaidAmount,
@@ -346,11 +387,28 @@ export class AccountingListener {
       });
     }
 
-    items.push({
-      accountId: creditAccountId,
-      debit: 0,
-      credit: event.payload.totalAmount,
-    });
+    if (revenueAmount > 0) {
+      items.push({
+        accountId: creditAccountId,
+        debit: 0,
+        credit: revenueAmount,
+      });
+    }
+
+    if (taxAmount > 0.005) {
+      const outputTaxAccountId = await this.resolveAccount(
+        tx,
+        event.companyId,
+        ['2-20500', '2-20200'],
+        ['PPN Keluaran', 'Hutang PPN Keluaran'],
+        'Credit',
+      );
+      items.push({
+        accountId: outputTaxAccountId,
+        debit: 0,
+        credit: taxAmount,
+      });
+    }
 
     await this.glService.createJournalEntryWithinTx(tx as any, {
       companyId: event.companyId,
@@ -376,102 +434,173 @@ export class AccountingListener {
     )
       return;
 
+    const actorUserId = (event.payload as any).userId;
+    const totalAmt = Math.round(Number(event.payload.totalAmount || 0) * 100) / 100;
+    const taxAmt = Math.round(Number((event.payload as any).taxAmount || 0) * 100) / 100;
+
     if (event.payload.type === 'SALES_INVOICE') {
       const debitAccount = await this.resolveAccount(
         tx,
         event.companyId,
-        ['1-1200', '1200'],
-        ['Piutang Usaha', 'Accounts Receivable'],
+        ['1-10100', '1-1200', '1200', '1-1004'],
+        ['Piutang Usaha (AR)', 'Piutang Usaha', 'Accounts Receivable'],
+        'Debit',
       );
       const creditAccount = await this.resolveAccount(
         tx,
         event.companyId,
-        ['4-1000', '4000'],
-        ['Pendapatan Penjualan', 'Sales Revenue'],
+        ['4-40001', '4-40000', '4-1000', '4000'],
+        ['Pendapatan Penjualan Produk', 'Pendapatan Penjualan', 'Sales Revenue'],
         'Credit',
       );
 
+      const revAmt = Math.round((totalAmt - taxAmt) * 100) / 100;
+      const items: any[] = [
+        {
+          accountId: debitAccount,
+          debit: totalAmt,
+          credit: 0,
+        },
+        {
+          accountId: creditAccount,
+          debit: 0,
+          credit: revAmt,
+        },
+      ];
+
+      if (taxAmt > 0.005) {
+        const outputTaxAccount = await this.resolveAccount(
+          tx,
+          event.companyId,
+          ['2-20500', '2-20200'],
+          ['PPN Keluaran', 'Hutang PPN Keluaran'],
+          'Credit',
+        );
+        items.push({
+          accountId: outputTaxAccount,
+          debit: 0,
+          credit: taxAmt,
+        });
+      }
+
       await this.glService.createJournalEntryWithinTx(tx as any, {
         companyId: event.companyId,
+        userId: actorUserId,
         entryDate: event.occurredAt,
         referenceType: event.payload.type,
         referenceId: event.sourceEntityId,
         description: `Sales Invoice Posting (Event ${event.eventId})`,
-        items: [
-          {
-            accountId: debitAccount,
-            debit: event.payload.totalAmount,
-            credit: 0,
-          },
-          {
-            accountId: creditAccount,
-            debit: 0,
-            credit: event.payload.totalAmount,
-          },
-        ],
+        items,
       });
     } else if (event.payload.type === 'SALES_RETURN_REVENUE') {
-      const arAccount = await this.resolveAccount(tx, event.companyId, ['1-1200', '1200'], ['Piutang Usaha', 'Accounts Receivable']);
-      const salesReturnAccount = await this.resolveAccount(tx, event.companyId, ['4-1100', '4100', '4-1000', '4000'], ['Retur Penjualan', 'Sales Return', 'Sales Revenue']);
+      const arAccount = await this.resolveAccount(
+        tx,
+        event.companyId,
+        ['1-10100', '1-1200', '1200'],
+        ['Piutang Usaha (AR)', 'Piutang Usaha', 'Accounts Receivable'],
+        'Debit',
+      );
+      const salesReturnAccount = await this.resolveAccount(
+        tx,
+        event.companyId,
+        ['4-40200', '4-1100', '4100', '4-40001', '4-1000', '4000'],
+        ['Retur Penjualan', 'Sales Return', 'Pendapatan Penjualan Produk'],
+        'Debit',
+      );
 
       await this.glService.createJournalEntryWithinTx(tx as any, {
         companyId: event.companyId,
+        userId: actorUserId,
         entryDate: event.occurredAt,
         referenceType: event.payload.type,
         referenceId: event.sourceEntityId,
         description: `Sales Return Revenue Reversal`,
         items: [
-          { accountId: salesReturnAccount, debit: event.payload.totalAmount, credit: 0 },
-          { accountId: arAccount, debit: 0, credit: event.payload.totalAmount },
+          { accountId: salesReturnAccount, debit: totalAmt, credit: 0 },
+          { accountId: arAccount, debit: 0, credit: totalAmt },
         ],
       });
     } else if (event.payload.type === 'SALES_RETURN_REVENUE_REVERSAL') {
-      const arAccount = await this.resolveAccount(tx, event.companyId, ['1-1200', '1200'], ['Piutang Usaha', 'Accounts Receivable']);
-      const salesReturnAccount = await this.resolveAccount(tx, event.companyId, ['4-1100', '4100', '4-1000', '4000'], ['Retur Penjualan', 'Sales Return', 'Sales Revenue']);
+      const arAccount = await this.resolveAccount(
+        tx,
+        event.companyId,
+        ['1-10100', '1-1200', '1200'],
+        ['Piutang Usaha (AR)', 'Piutang Usaha', 'Accounts Receivable'],
+        'Debit',
+      );
+      const salesReturnAccount = await this.resolveAccount(
+        tx,
+        event.companyId,
+        ['4-40200', '4-1100', '4100', '4-40001', '4-1000', '4000'],
+        ['Retur Penjualan', 'Sales Return', 'Pendapatan Penjualan Produk'],
+        'Debit',
+      );
 
       await this.glService.createJournalEntryWithinTx(tx as any, {
         companyId: event.companyId,
+        userId: actorUserId,
         entryDate: event.occurredAt,
         referenceType: event.payload.type,
         referenceId: event.sourceEntityId,
         description: `Sales Return Revenue Reversal Void`,
         items: [
-          { accountId: arAccount, debit: event.payload.totalAmount, credit: 0 },
-          { accountId: salesReturnAccount, debit: 0, credit: event.payload.totalAmount },
+          { accountId: arAccount, debit: totalAmt, credit: 0 },
+          { accountId: salesReturnAccount, debit: 0, credit: totalAmt },
         ],
       });
     } else if (event.payload.type === 'VENDOR_BILL') {
       const debitAccount = await this.resolveAccount(
         tx,
         event.companyId,
-        ['1-10200', '1-1300', '1300', '5-50000', '5-1000'],
+        ['1-10200', '1-1300', '1300'],
         ['Persediaan Barang', 'Inventory Asset', 'Pembelian'],
+        'Debit',
       );
       const creditAccount = await this.resolveAccount(
         tx,
         event.companyId,
         ['2-20100', '2-1100', '2100'],
-        ['Hutang Usaha', 'Accounts Payable'],
+        ['Hutang Usaha (AP)', 'Hutang Usaha', 'Accounts Payable'],
+        'Credit',
       );
+
+      const invAmt = Math.round((totalAmt - taxAmt) * 100) / 100;
+      const items: any[] = [
+        {
+          accountId: debitAccount,
+          debit: invAmt,
+          credit: 0,
+        },
+        {
+          accountId: creditAccount,
+          debit: 0,
+          credit: totalAmt,
+        },
+      ];
+
+      if (taxAmt > 0.005) {
+        const inputTaxAccount = await this.resolveAccount(
+          tx,
+          event.companyId,
+          ['1-10500', '1-10300'],
+          ['PPN Masukan'],
+          'Debit',
+        );
+        items.push({
+          accountId: inputTaxAccount,
+          debit: taxAmt,
+          credit: 0,
+        });
+      }
 
       await this.glService.createJournalEntryWithinTx(tx as any, {
         companyId: event.companyId,
+        userId: actorUserId,
         entryDate: event.occurredAt,
         referenceType: event.payload.type,
         referenceId: event.sourceEntityId,
         description: `Vendor Bill Posting (Event ${event.eventId})`,
-        items: [
-          {
-            accountId: debitAccount,
-            debit: event.payload.totalAmount,
-            credit: 0,
-          },
-          {
-            accountId: creditAccount,
-            debit: 0,
-            credit: event.payload.totalAmount,
-          },
-        ],
+        items,
       });
     }
   }
@@ -498,6 +627,8 @@ export class AccountingListener {
     )
       return;
 
+    const actorUserId = (event.payload as any).userId;
+
     const cashAccount = await tx.cashAccount.findFirst({
       where: { id: event.payload.accountId },
     });
@@ -508,8 +639,11 @@ export class AccountingListener {
       bankAccountGl = await this.resolveAccount(
         tx,
         event.companyId,
-        ['1-1001', '1-1002', '1000', '1001'],
-        ['Kas Utama', 'Bank', cashAccount.name],
+        cashAccount.account_type === 'Cash'
+          ? ['1-10001', '1-1001', '1000']
+          : ['1-10002', '1-1002', '1001'],
+        ['Kas Kecil (Petty Cash)', 'Rekening Bank BCA', 'Kas Utama', 'Bank', cashAccount.name],
+        'Debit',
       );
       // Persist the unambiguous resolved CoA mapping to CashAccount
       await tx.cashAccount.update({
@@ -522,12 +656,13 @@ export class AccountingListener {
       const depositAccount = await this.resolveAccount(
         tx,
         event.companyId,
-        ['2-1200', '2105', '2200'],
+        ['2-20400', '2-1200', '2105', '2200'],
         ['Uang Muka Penjualan', 'Customer Deposit', 'Customer Advance'],
         'Credit',
       );
       await this.glService.createJournalEntryWithinTx(tx as any, {
         companyId: event.companyId,
+        userId: actorUserId,
         entryDate: event.occurredAt,
         referenceType: 'PAYMENT_DEPOSIT',
         referenceId: event.sourceEntityId,
@@ -541,12 +676,13 @@ export class AccountingListener {
       const arAccount = await this.resolveAccount(
         tx,
         event.companyId,
-        ['1-1200', '1200'],
-        ['Piutang Usaha', 'Accounts Receivable'],
+        ['1-10100', '1-1200', '1200'],
+        ['Piutang Usaha (AR)', 'Piutang Usaha', 'Accounts Receivable'],
         'Debit',
       );
       await this.glService.createJournalEntryWithinTx(tx as any, {
         companyId: event.companyId,
+        userId: actorUserId,
         entryDate: event.occurredAt,
         referenceType: 'PAYMENT_AR',
         referenceId: event.sourceEntityId,
@@ -560,11 +696,13 @@ export class AccountingListener {
       const apAccount = await this.resolveAccount(
         tx,
         event.companyId,
-        ['2-1100', '2100'],
-        ['Hutang Usaha', 'Accounts Payable'],
+        ['2-20100', '2-1100', '2100'],
+        ['Hutang Usaha (AP)', 'Hutang Usaha', 'Accounts Payable'],
+        'Credit',
       );
       await this.glService.createJournalEntryWithinTx(tx as any, {
         companyId: event.companyId,
+        userId: actorUserId,
         entryDate: event.occurredAt,
         referenceType: 'PAYMENT_AP',
         referenceId: event.sourceEntityId,
@@ -593,18 +731,21 @@ export class AccountingListener {
     const expenseAccount = await this.resolveAccount(
       tx,
       event.companyId,
-      ['6-1001', '6000'],
-      ['Beban Gaji', 'Salary Expense'],
+      ['6-60001', '6-1001', '6000'],
+      ['Beban Gaji & Tunjangan', 'Beban Gaji', 'Salary Expense'],
+      'Debit',
     );
     const liabilityAccount = await this.resolveAccount(
       tx,
       event.companyId,
-      ['2-1200', '2200'],
-      ['Hutang Gaji', 'Salary Payable'],
+      ['2-20300', '2-1200', '2200'],
+      ['Hutang Gaji & Upah', 'Hutang Gaji', 'Salary Payable'],
+      'Credit',
     );
 
     await this.glService.createJournalEntryWithinTx(tx as any, {
       companyId: event.companyId,
+      userId: (event.payload as any).userId,
       entryDate: event.occurredAt,
       referenceType: 'PAYROLL',
       referenceId: event.sourceEntityId,
@@ -640,8 +781,9 @@ export class AccountingListener {
     const liabilityAccount = await this.resolveAccount(
       tx,
       event.companyId,
-      ['2-1200', '2200'],
-      ['Hutang Gaji', 'Salary Payable'],
+      ['2-20300', '2-1200', '2200'],
+      ['Hutang Gaji & Upah', 'Hutang Gaji', 'Salary Payable'],
+      'Credit',
     );
     const cashAccountEntity = await tx.cashAccount.findFirst({
       where: { company_id: event.companyId },
@@ -652,12 +794,14 @@ export class AccountingListener {
         : await this.resolveAccount(
             tx,
             event.companyId,
-            ['1-1001', '1000', '1-1002', '1001'],
-            ['Kas Utama', 'Bank'],
+            ['1-10001', '1-10002', '1-1001', '1000', '1-1002', '1001'],
+            ['Kas Kecil (Petty Cash)', 'Rekening Bank BCA', 'Kas Utama', 'Bank'],
+            'Debit',
           );
 
     await this.glService.createJournalEntryWithinTx(tx as any, {
       companyId: event.companyId,
+      userId: (event.payload as any).userId,
       entryDate: event.occurredAt,
       referenceType: 'PAYROLL_PAYMENT',
       referenceId: event.sourceEntityId,
@@ -672,7 +816,6 @@ export class AccountingListener {
   @OnEvent('inventory.valuation', { async: false })
   async handleInventoryValuation(event: InventoryValuationEvent) {
     try {
-      console.log('--- HANDLE INVENTORY VALUATION CALLED ---');
       const tx = event.tx || this.prisma;
       if (
         await this.checkIdempotency(
@@ -687,8 +830,9 @@ export class AccountingListener {
       const inventoryAsset = await this.resolveAccount(
         tx,
         event.companyId,
-        ['1-1300', '1300'],
+        ['1-10200', '1-1300', '1300'],
         ['Persediaan Barang', 'Inventory Asset'],
+        'Debit',
       );
 
       let debitAccount: string = '';
@@ -698,25 +842,39 @@ export class AccountingListener {
         const cogsAccount = await this.resolveAccount(
           tx,
           event.companyId,
-          ['5-50000', '5-1000', '5000'],
-          ['Beban Pokok Pendapatan', 'Harga Pokok Penjualan', 'COGS'],
+          ['5-50000', '5-50001', '5-1000', '5000'],
+          ['Beban Pokok Pendapatan', 'Beban Pokok Penjualan (HPP)', 'Harga Pokok Penjualan', 'COGS'],
+          'Debit',
         );
         debitAccount = cogsAccount;
         creditAccount = inventoryAsset;
       } else if (event.payload.type === 'SALES_RETURN_COGS') {
-        const cogsAccount = await this.resolveAccount(tx, event.companyId, ['5-1000', '5000'], ['Harga Pokok Penjualan', 'COGS']);
+        const cogsAccount = await this.resolveAccount(
+          tx,
+          event.companyId,
+          ['5-50000', '5-50001', '5-1000', '5000'],
+          ['Beban Pokok Pendapatan', 'Beban Pokok Penjualan (HPP)', 'Harga Pokok Penjualan', 'COGS'],
+          'Debit',
+        );
         debitAccount = inventoryAsset; // Dr Inventory
         creditAccount = cogsAccount; // Cr COGS
       } else if (event.payload.type === 'SALES_RETURN_COGS_REVERSAL') {
-        const cogsAccount = await this.resolveAccount(tx, event.companyId, ['5-1000', '5000'], ['Harga Pokok Penjualan', 'COGS']);
+        const cogsAccount = await this.resolveAccount(
+          tx,
+          event.companyId,
+          ['5-50000', '5-50001', '5-1000', '5000'],
+          ['Beban Pokok Pendapatan', 'Beban Pokok Penjualan (HPP)', 'Harga Pokok Penjualan', 'COGS'],
+          'Debit',
+        );
         debitAccount = cogsAccount; // Dr COGS
         creditAccount = inventoryAsset; // Cr Inventory
       } else if (event.payload.type === 'MANUFACTURING_CONSUMPTION') {
         const wipAccount = await this.resolveAccount(
           tx,
           event.companyId,
-          ['1-1400', '1400', 'WIP'],
-          ['Barang Dalam Proses', 'WIP', 'Work In Progress'],
+          ['1-10202', '1-1400', '1400', 'WIP'],
+          ['Persediaan Barang Dalam Proses (WIP)', 'Barang Dalam Proses', 'WIP', 'Work In Progress'],
+          'Debit',
         );
         debitAccount = wipAccount;
         creditAccount = inventoryAsset;
@@ -724,8 +882,9 @@ export class AccountingListener {
         const wipAccount = await this.resolveAccount(
           tx,
           event.companyId,
-          ['1-1400', '1400', 'WIP'],
-          ['Barang Dalam Proses', 'WIP', 'Work In Progress'],
+          ['1-10202', '1-1400', '1400', 'WIP'],
+          ['Persediaan Barang Dalam Proses (WIP)', 'Barang Dalam Proses', 'WIP', 'Work In Progress'],
+          'Debit',
         );
         debitAccount = inventoryAsset;
         creditAccount = wipAccount;
@@ -741,6 +900,7 @@ export class AccountingListener {
             'Inventory Loss',
             'Beban Persediaan',
           ],
+          'Debit',
         );
         debitAccount = lossAccount;
         creditAccount = inventoryAsset;
@@ -750,6 +910,7 @@ export class AccountingListener {
           event.companyId,
           ['8-80100', '4-2000', '4200'],
           ['Penyesuaian Persediaan', 'Pendapatan Penyesuaian', 'Inventory Gain'],
+          'Credit',
         );
         debitAccount = inventoryAsset;
         creditAccount = gainAccount;
@@ -757,8 +918,9 @@ export class AccountingListener {
         const disposalLossAccount = await this.resolveAccount(
           tx,
           event.companyId,
-          ['6150', '6000', '6100'],
-          ['Inventory Disposal Loss', 'Waste Expense', 'Stock Adjustment Loss'],
+          ['6-60216', '6150', '6000', '6100'],
+          ['Pengeluaran Barang Rusak', 'Inventory Disposal Loss', 'Waste Expense', 'Stock Adjustment Loss'],
+          'Debit',
         );
         debitAccount = disposalLossAccount;
         creditAccount = inventoryAsset;
@@ -766,8 +928,9 @@ export class AccountingListener {
         const disposalLossAccount = await this.resolveAccount(
           tx,
           event.companyId,
-          ['6150', '6000', '6100'],
-          ['Inventory Disposal Loss', 'Waste Expense', 'Stock Adjustment Loss'],
+          ['6-60216', '6150', '6000', '6100'],
+          ['Pengeluaran Barang Rusak', 'Inventory Disposal Loss', 'Waste Expense', 'Stock Adjustment Loss'],
+          'Debit',
         );
         debitAccount = inventoryAsset;
         creditAccount = disposalLossAccount;
@@ -775,8 +938,9 @@ export class AccountingListener {
         const apAccount = await this.resolveAccount(
           tx,
           event.companyId,
-          ['2-1100', '2100'],
-          ['Hutang Usaha', 'Accounts Payable'],
+          ['2-20100', '2-1100', '2100'],
+          ['Hutang Usaha (AP)', 'Hutang Usaha', 'Accounts Payable'],
+          'Credit',
         );
         debitAccount = apAccount;
         creditAccount = inventoryAsset;
@@ -784,15 +948,13 @@ export class AccountingListener {
         const apAccount = await this.resolveAccount(
           tx,
           event.companyId,
-          ['2-1100', '2100'],
-          ['Hutang Usaha', 'Accounts Payable'],
+          ['2-20100', '2-1100', '2100'],
+          ['Hutang Usaha (AP)', 'Hutang Usaha', 'Accounts Payable'],
+          'Credit',
         );
         debitAccount = inventoryAsset;
         creditAccount = apAccount;
       } else if (event.payload.type === 'GOODS_RECEIPT') {
-        // In this specific architecture, Goods Receipt isn't directly creating AP, Vendor Bill does.
-        // Or maybe it does? The user said "If the existing system recognizes inventory only at Vendor Bill posting: preserve that behavior."
-        // We mapped Vendor Bill -> Inventory Asset / AP. So GOODS_RECEIPT is skipped from GL to prevent double accounting!
         this.logger.log(
           'Goods Receipt skipped for GL because Vendor Bill handles AP/Inventory Asset recognition.',
         );
@@ -801,6 +963,7 @@ export class AccountingListener {
 
       await this.glService.createJournalEntryWithinTx(tx as any, {
         companyId: event.companyId,
+        userId: (event.payload as any).userId,
         entryDate: event.occurredAt,
         referenceType: event.payload.type,
         referenceId: event.sourceEntityId,
@@ -821,7 +984,7 @@ export class AccountingListener {
         ],
       });
     } catch (e) {
-      console.error('EVENT ERROR', e);
+      this.logger.error('Inventory valuation event error', e as any);
       throw e;
     }
   }

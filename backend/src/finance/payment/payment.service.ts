@@ -394,6 +394,11 @@ export class PaymentService {
       }
 
       if (accountId) {
+        const actorUserId = await this.glService.resolveActorUserId(
+          tx,
+          companyId,
+          userId,
+        );
         await tx.financeTransaction.create({
           data: {
             company_id: companyId,
@@ -406,7 +411,7 @@ export class PaymentService {
             status: 'COMPLETED',
             description: `Pembayaran ${paymentNumber}`,
             total_amount: payment.amount,
-            created_by: userId || '000000000000000000000000',
+            created_by: actorUserId,
           },
         });
 
@@ -424,6 +429,7 @@ export class PaymentService {
                 amount: totalAllocated,
                 accountId: accountId,
                 referenceType: 'PAYMENT_AR',
+                userId: actorUserId,
               },
               tx as any,
             ),
@@ -440,6 +446,7 @@ export class PaymentService {
                 amount: unappliedAmount,
                 accountId: accountId,
                 referenceType: 'PAYMENT_DEPOSIT',
+                userId: actorUserId,
               },
               tx as any,
             ),
@@ -463,6 +470,7 @@ export class PaymentService {
               type: eventType,
               amount: payment.amount,
               accountId: accountId,
+              userId: actorUserId,
             },
             tx as any,
           ),

@@ -1,6 +1,7 @@
-import { Injectable, UnauthorizedException, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable, UnauthorizedException, BadRequestException, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { JwtService } from '@nestjs/jwt';
+import { CoaService } from '../accounting/coa.service';
 import * as bcrypt from 'bcrypt';
 import * as crypto from 'crypto';
 
@@ -11,6 +12,7 @@ export class AuthService {
   constructor(
     private prisma: PrismaService,
     private jwtService: JwtService,
+    @Optional() private coaService?: CoaService,
   ) {}
 
   private async seedDefaultCompanyAccounts(
@@ -18,8 +20,15 @@ export class AuthService {
     businessProfile: 'RETAIL' | 'FNB' = 'RETAIL',
   ) {
     try {
+      if (this.coaService) {
+        await this.coaService.ensureStandardAccounts(this.prisma as any, companyId);
+      }
+
       const kasCoa = await this.prisma.chartOfAccount.findFirst({
-        where: { company_id: companyId, account_code: '1101' },
+        where: {
+          company_id: companyId,
+          account_code: { in: ['1-10001', '1-1001', '1101', '1000'] },
+        },
       });
       await this.prisma.cashAccount.upsert({
         where: { company_id_code: { company_id: companyId, code: 'KAS-01' } },
@@ -31,7 +40,26 @@ export class AuthService {
           chart_of_account_id: kasCoa?.id,
           status: true,
         },
-        update: {},
+        update: kasCoa?.id ? { chart_of_account_id: kasCoa.id } : {},
+      });
+
+      const bankCoa = await this.prisma.chartOfAccount.findFirst({
+        where: {
+          company_id: companyId,
+          account_code: { in: ['1-10002', '1-1002', '1001'] },
+        },
+      });
+      await this.prisma.cashAccount.upsert({
+        where: { company_id_code: { company_id: companyId, code: 'BANK-01' } },
+        create: {
+          company_id: companyId,
+          code: 'BANK-01',
+          name: 'Rekening Bank Utama',
+          account_type: 'Bank',
+          chart_of_account_id: bankCoa?.id,
+          status: true,
+        },
+        update: bankCoa?.id ? { chart_of_account_id: bankCoa.id } : {},
       });
 
       await this.prisma.posSetting.createMany({
@@ -45,8 +73,8 @@ export class AuthService {
         ],
         skipDuplicates: true,
       });
-    } catch {
-      // Non-blocking seed fallback
+    } catch (err: any) {
+      this.logger.warn(`Default company account seeding warning: ${err?.message || err}`);
     }
   }
 

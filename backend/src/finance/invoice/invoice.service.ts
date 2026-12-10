@@ -25,6 +25,7 @@ export interface CreateInvoiceFromSoDto {
   dueDate?: Date | string;
   paymentTerms?: string;
   notes?: string;
+  autoPost?: boolean;
 }
 
 export interface CreateInvoiceFromDeliveriesDto {
@@ -41,6 +42,7 @@ export interface CreateInvoiceFromDeliveriesDto {
   dueDate?: Date | string;
   paymentTerms?: string;
   notes?: string;
+  autoPost?: boolean;
 }
 
 @Injectable()
@@ -187,6 +189,7 @@ export class InvoiceService {
     companyId: string,
     salesOrderId: string,
     dto?: Partial<CreateInvoiceFromSoDto>,
+    userId?: string,
   ) {
     return this.prisma.$transaction(async (tx) => {
       // 1. Concurrency Coordination: Acquire an exclusive row-level lock (FOR UPDATE)
@@ -389,6 +392,10 @@ export class InvoiceService {
         include: { items: true, customer: true },
       });
 
+      if (dto?.autoPost) {
+        return this.postWithinTx(tx, companyId, invoice.id, userId);
+      }
+
       return invoice;
     });
   }
@@ -404,6 +411,7 @@ export class InvoiceService {
   async createFromDeliveries(
     companyId: string,
     dto: CreateInvoiceFromDeliveriesDto,
+    userId?: string,
   ) {
     if (!dto.deliveryOrderIds || dto.deliveryOrderIds.length === 0) {
       throw new BadRequestException('At least one Delivery Order ID is required');
@@ -619,6 +627,10 @@ export class InvoiceService {
         include: { items: true, customer: true },
       });
 
+      if (dto.autoPost) {
+        return this.postWithinTx(tx, companyId, invoice.id, userId);
+      }
+
       return invoice;
     });
   }
@@ -721,110 +733,201 @@ export class InvoiceService {
   }
 
   /**
-   * Post an invoice. Validates billable capacity against posted billing, marks status as POSTED,
-   * updates parent Sales Order invoice status, and emits invoice.posted for GL posting.
+   * Core posting logic shared inside any active Prisma transaction.
+   * Ensures DRAFT invoices validate SO/PO rules, transition to POSTED,
+   * and emit `invoice.posted` atomically within `tx` (never bypassing GL).
+   * If already POSTED/PARTIALLY PAID/PAID without a matching GL journal, heals idempotently.
    */
-  async post(companyId: string, invoiceId: string) {
-    return this.prisma.$transaction(async (tx) => {
-      const invoice = await tx.invoice.findFirst({
-        where: { id: invoiceId, company_id: companyId },
-        include: { items: true },
+  async postWithinTx(
+    tx: any,
+    companyId: string,
+    invoiceId: string,
+    userId?: string,
+  ) {
+    const invoice = await tx.invoice.findFirst({
+      where: { id: invoiceId, company_id: companyId },
+      include: { items: true, customer: true, supplier: true },
+    });
+    if (!invoice) throw new NotFoundException('Invoice not found');
+    if (invoice.status === 'CANCELLED' || invoice.status === 'VOID') {
+      throw new BadRequestException('Cancelled invoice cannot be posted');
+    }
+
+    const postingType =
+      invoice.type === 'AP' || invoice.type === 'VENDOR_BILL'
+        ? 'VENDOR_BILL'
+        : 'SALES_INVOICE';
+
+    if (
+      invoice.status === 'POSTED' ||
+      invoice.status === 'PARTIALLY PAID' ||
+      invoice.status === 'PAID'
+    ) {
+      const existingJournal = await tx.journalEntry?.findFirst?.({
+        where: {
+          company_id: companyId,
+          reference_type: postingType,
+          reference_id: invoice.id,
+        },
       });
-      if (!invoice) throw new NotFoundException('Invoice not found');
-      if (invoice.status !== 'DRAFT')
-        throw new BadRequestException('Only DRAFT invoice can be posted');
-
-      // If tied to Sales Order, re-validate capacity with row lock against other POSTED invoices
-      if (invoice.sales_order_id) {
-        if (typeof (tx as any).$executeRaw === 'function') {
-          await (tx as any).$executeRaw`SELECT 1 FROM "SalesOrder" WHERE id = ${invoice.sales_order_id}::uuid AND company_id = ${companyId}::uuid FOR UPDATE`;
-        }
-
-        const so = await tx.salesOrder.findFirst({
-          where: { id: invoice.sales_order_id, company_id: companyId },
-          include: {
-            items: true,
-            deliveries: {
-              where: { status: { not: 'CANCELLED' } },
-              include: { items: true },
+      if (!existingJournal && invoice.total > 0) {
+        await this.eventEmitter.emitAsync(
+          'invoice.posted',
+          new InvoicePostedEvent(
+            companyId,
+            invoice.id,
+            `VAL-INV-${invoice.id}`,
+            invoice.invoice_date || new Date(),
+            {
+              type: postingType,
+              totalAmount: invoice.total,
+              subtotalAmount: this.roundMoney(invoice.total - invoice.tax),
+              taxAmount: invoice.tax,
+              userId,
             },
-            invoices: {
-              where: {
-                id: { not: invoiceId },
-                status: { in: ['POSTED', 'PARTIALLY PAID', 'PAID'] },
-              },
-              include: { items: true },
-            },
+            tx as any,
+          ),
+        );
+      }
+      return invoice;
+    }
+
+    if (invoice.status !== 'DRAFT') {
+      throw new BadRequestException(
+        `Invoice cannot be posted from status ${invoice.status}`,
+      );
+    }
+
+    // If tied to Sales Order, re-validate capacity with row lock against other POSTED invoices
+    if (invoice.sales_order_id) {
+      if (typeof (tx as any).$executeRaw === 'function') {
+        await (tx as any).$executeRaw`SELECT 1 FROM "SalesOrder" WHERE id = ${invoice.sales_order_id}::uuid AND company_id = ${companyId}::uuid FOR UPDATE`;
+      }
+
+      const so = await tx.salesOrder.findFirst({
+        where: { id: invoice.sales_order_id, company_id: companyId },
+        include: {
+          items: true,
+          deliveries: {
+            where: { status: { not: 'CANCELLED' } },
+            include: { items: true },
           },
-        });
+          invoices: {
+            where: {
+              id: { not: invoiceId },
+              status: { in: ['POSTED', 'PARTIALLY PAID', 'PAID'] },
+            },
+            include: { items: true },
+          },
+        },
+      });
 
-        if (so) {
-          const { postedBilledMap, deliveredMap, hasDeliveries } =
-            this.computeOrderBillingMetrics(so);
+      if (so) {
+        const { postedBilledMap, deliveredMap, hasDeliveries } =
+          this.computeOrderBillingMetrics(so);
 
-          for (const item of invoice.items) {
-            const soItem = so.items.find((i: any) => i.product_id === item.product_id);
-            if (soItem) {
-              const itemQty = this.roundQty(item.qty);
-              const deliveredQty = deliveredMap[item.product_id] || 0;
-              const alreadyPosted = postedBilledMap[item.product_id] || 0;
+        for (const item of invoice.items) {
+          const soItem = so.items.find(
+            (i: any) => i.product_id === item.product_id,
+          );
+          if (soItem) {
+            const itemQty = this.roundQty(item.qty);
+            const deliveredQty = deliveredMap[item.product_id] || 0;
+            const alreadyPosted = postedBilledMap[item.product_id] || 0;
 
-              const eligibleCapacity = hasDeliveries
-                ? Math.max(deliveredQty, alreadyPosted)
-                : this.roundQty(soItem.qty);
+            const eligibleCapacity = hasDeliveries
+              ? Math.max(deliveredQty, alreadyPosted)
+              : this.roundQty(soItem.qty);
 
-              const remaining = this.roundQty(
-                Math.max(0, eligibleCapacity - alreadyPosted),
+            const remaining = this.roundQty(
+              Math.max(0, eligibleCapacity - alreadyPosted),
+            );
+
+            if (itemQty > remaining) {
+              throw new BadRequestException(
+                `Cannot post invoice: item quantity (${itemQty}) for product ${item.product_id} exceeds remaining billable capacity (${remaining}).`,
               );
-
-              if (itemQty > remaining) {
-                throw new BadRequestException(
-                  `Cannot post invoice: item quantity (${itemQty}) for product ${item.product_id} exceeds remaining billable capacity (${remaining}).`,
-                );
-              }
             }
           }
         }
       }
+    }
 
-      // Concurrency claim on DRAFT status
-      const updatedRes = await tx.invoice.updateMany({
-        where: { id: invoiceId, status: 'DRAFT' },
-        data: { status: 'POSTED' },
+    // Concurrency claim on DRAFT status
+    const updatedRes = await tx.invoice.updateMany({
+      where: { id: invoiceId, company_id: companyId, status: 'DRAFT' },
+      data: { status: 'POSTED' },
+    });
+    if (updatedRes.count === 0) {
+      throw new BadRequestException(
+        'Concurrency conflict or Invoice is no longer DRAFT',
+      );
+    }
+
+    if (invoice.sales_order_id) {
+      await this.recalculateSoInvoiceStatus(tx, invoice.sales_order_id);
+    }
+
+    if (invoice.purchase_order_id) {
+      const allInvs = await tx.invoice.findMany({
+        where: { purchase_order_id: invoice.purchase_order_id, type: 'AP' },
       });
-      if (updatedRes.count === 0) {
-        throw new BadRequestException(
-          'Concurrency conflict or Invoice is no longer DRAFT',
+      const po = await tx.purchaseOrder.findUnique({
+        where: { id: invoice.purchase_order_id },
+      });
+      if (po) {
+        const totalBilled = allInvs.reduce(
+          (acc: number, inv: any) => acc + (inv.subtotal || inv.total || 0),
+          0,
         );
+        const isFullyBilled = totalBilled >= (po.total_amount || 0) * 0.99;
+        await tx.purchaseOrder.update({
+          where: { id: po.id },
+          data: {
+            bill_status: isFullyBilled ? 'BILLED' : 'PARTIAL',
+          },
+        });
       }
-      const updated = await tx.invoice.findUnique({ where: { id: invoiceId } });
+    }
 
-      if (invoice.sales_order_id) {
-        await this.recalculateSoInvoiceStatus(tx, invoice.sales_order_id);
-      }
-
-      const postingType =
-        invoice.type === 'AR' || invoice.type === 'SALES_INVOICE'
-          ? 'SALES_INVOICE'
-          : invoice.type || 'SALES_INVOICE';
-
-      // Emit domain event for General Ledger posting
+    // Emit domain event for General Ledger posting inside same transaction
+    if (invoice.total > 0) {
       await this.eventEmitter.emitAsync(
         'invoice.posted',
         new InvoicePostedEvent(
           companyId,
           invoice.id,
           `VAL-INV-${invoice.id}`,
-          new Date(),
+          invoice.invoice_date || new Date(),
           {
-            type: postingType as any,
+            type: postingType,
             totalAmount: invoice.total,
+            subtotalAmount: this.roundMoney(invoice.total - invoice.tax),
+            taxAmount: invoice.tax,
+            userId,
           },
           tx as any,
         ),
       );
+    }
 
-      return updated;
+    return tx.invoice.findUnique({
+      where: { id: invoiceId },
+      include: {
+        items: { include: { product: true } },
+        customer: true,
+        supplier: true,
+      },
+    });
+  }
+
+  /**
+   * Post an invoice. Validates billable capacity against posted billing, marks status as POSTED,
+   * updates parent Sales Order invoice status, and emits invoice.posted for GL posting.
+   */
+  async post(companyId: string, invoiceId: string, userId?: string) {
+    return this.prisma.$transaction(async (tx) => {
+      return this.postWithinTx(tx, companyId, invoiceId, userId);
     });
   }
 
@@ -833,7 +936,7 @@ export class InvoiceService {
    * - Cancelling a DRAFT releases its reservation.
    * - Cancelling a POSTED invoice emits an exact offsetting reversal entry.
    */
-  async cancel(companyId: string, invoiceId: string) {
+  async cancel(companyId: string, invoiceId: string, userId?: string) {
     return this.prisma.$transaction(async (tx) => {
       const invoice = await tx.invoice.findFirst({
         where: { id: invoiceId, company_id: companyId },
@@ -852,7 +955,10 @@ export class InvoiceService {
       const activeAllocations = (invoice.PaymentAllocation || []).filter(
         (a: any) => a.amount > 0,
       );
-      if (activeAllocations.length > 0 || (invoice.payments && invoice.payments.length > 0)) {
+      if (
+        activeAllocations.length > 0 ||
+        (invoice.payments && invoice.payments.length > 0)
+      ) {
         throw new BadRequestException(
           'Cannot cancel invoice: active payments or payment allocations exist for this invoice. Please unallocate or void payments first.',
         );
@@ -886,8 +992,9 @@ export class InvoiceService {
             `VAL-INV-REV-${invoice.id}`,
             new Date(),
             {
-              type: 'SALES_RETURN_REVENUE', // In AccountingListener: Dr Sales Return/Revenue, Cr AR
+              type: 'SALES_RETURN_REVENUE',
               totalAmount: invoice.total,
+              userId,
             },
             tx as any,
           ),
@@ -903,63 +1010,151 @@ export class InvoiceService {
     });
   }
 
-  async create(companyId: string, data: any) {
+  async create(companyId: string, data: any, userId?: string) {
     return this.prisma.$transaction(async (tx) => {
-      const invoiceNumber = data.invoice_number || `INV-${Date.now()}`;
-      const rawItems = data.items || [];
-      let subtotal = 0;
-      let tax = 0;
+      const invoiceType =
+        data.type === 'AP' ||
+        data.type === 'VENDOR_BILL' ||
+        (data.supplier_id && !data.customer_id)
+          ? 'AP'
+          : 'AR';
 
-      for (const it of rawItems) {
-        const qty = Number(it.qty || it.quantity) || 1;
-        const price = Number(it.unit_price || it.unitPrice || it.price) || 0;
-        const lineTax = Number(it.tax) || 0;
-        const discountedPrice = this.calculateDiscountedPrice(price, it.discount);
-        subtotal += qty * discountedPrice;
-        tax += lineTax;
-      }
+      const invoiceNumber =
+        data.invoice_number ||
+        (await this.sequenceService.generateNumber(
+          tx,
+          companyId,
+          invoiceType === 'AP' ? 'VENDOR_BILL' : 'INVOICE',
+          invoiceType === 'AP' ? 'VB' : 'INV',
+        ));
 
-      const total = subtotal + tax;
+      const rawItems = Array.isArray(data.items) ? data.items : [];
+      let computedGross = 0;
+      let computedLineDisc = 0;
+      let computedTax = 0;
+
+      const mappedItems = rawItems.map((it: any) => {
+        const qty = this.roundQty(it.qty ?? it.quantity ?? 1);
+        const unitPrice = Number(it.unit_price ?? it.unitPrice ?? it.price ?? 0);
+        const lineDisc = Number(it.discount ?? it.discount_amount ?? 0);
+        const lineTax = Number(it.tax ?? it.tax_amount ?? 0);
+        const explicitSub = Number(it.subtotal ?? it.total);
+        const lineSub =
+          !isNaN(explicitSub) && explicitSub > 0
+            ? this.roundMoney(explicitSub)
+            : this.roundMoney(qty * unitPrice - lineDisc);
+
+        computedGross += qty * unitPrice;
+        computedLineDisc += lineDisc;
+        computedTax += lineTax;
+
+        return {
+          product_id: it.product_id || it.productId || null,
+          description: it.description || '',
+          qty,
+          unit_price: unitPrice,
+          discount: lineDisc,
+          tax: lineTax,
+          subtotal: lineSub,
+        };
+      });
+
+      const subtotal =
+        data.subtotal !== undefined && Number(data.subtotal) >= 0
+          ? this.roundMoney(Number(data.subtotal))
+          : this.roundMoney(computedGross - computedLineDisc);
+      const discountPercent = Number(data.discount_percent || 0);
+      const discountAmount = this.roundMoney(
+        Number(
+          data.discount_amount !== undefined
+            ? data.discount_amount
+            : (subtotal * discountPercent) / 100,
+        ),
+      );
+      const tax =
+        data.tax !== undefined || data.tax_amount !== undefined
+          ? this.roundMoney(Number(data.tax ?? data.tax_amount ?? 0))
+          : this.roundMoney(computedTax);
+      const total =
+        data.total !== undefined || data.total_amount !== undefined
+          ? this.roundMoney(Number(data.total ?? data.total_amount))
+          : this.roundMoney(
+              Math.max(0, subtotal - discountAmount - computedLineDisc) + tax,
+            );
+
+      const paidAmount = this.roundMoney(Number(data.paid_amount || 0));
+      const remainingAmount = this.roundMoney(Math.max(0, total - paidAmount));
+
+      const supplierId =
+        invoiceType === 'AP'
+          ? data.supplier_id || data.supplierId || data.partner_id || null
+          : data.supplier_id || data.supplierId || null;
+      const customerId =
+        invoiceType === 'AR'
+          ? data.customer_id || data.customerId || data.partner_id || null
+          : data.customer_id || data.customerId || null;
+
+      const requestedStatus = String(data.status || 'POSTED').toUpperCase();
+      const shouldAutoPost = requestedStatus !== 'DRAFT';
 
       const invoice = await tx.invoice.create({
         data: {
           company_id: companyId,
-          type: data.type || 'SALES',
+          type: invoiceType,
           invoice_number: invoiceNumber,
-          invoice_date: data.invoice_date ? new Date(data.invoice_date) : new Date(),
+          invoice_date:
+            data.invoice_date || data.issue_date
+              ? new Date(data.invoice_date || data.issue_date)
+              : new Date(),
           due_date: data.due_date ? new Date(data.due_date) : null,
-          customer_id: data.customer_id || data.customerId || null,
-          supplier_id: data.supplier_id || data.supplierId || null,
+          customer_id: customerId,
+          supplier_id: supplierId,
           sales_order_id: data.sales_order_id || data.salesOrderId || null,
-          status: data.status || 'POSTED',
+          purchase_order_id:
+            data.purchase_order_id || data.purchaseOrderId || null,
+          warehouse_id: data.warehouse_id || data.warehouseId || null,
+          email: data.email || null,
+          billing_address: data.billing_address || null,
+          payment_terms: data.payment_terms || 'net30',
+          tag: data.tag || null,
+          client_ref: data.client_ref || null,
+          status: 'DRAFT',
           subtotal,
+          discount_percent: discountPercent,
+          discount_amount: discountAmount,
           tax,
           total,
-          paid_amount: Number(data.paid_amount) || 0,
-          remaining_amount: total - (Number(data.paid_amount) || 0),
+          paid_amount: paidAmount,
+          remaining_amount: remainingAmount,
           memo: data.notes || data.memo || null,
           message: data.message || null,
+          currency: data.currency || 'IDR',
           items: {
-            create: rawItems.map((it: any) => {
-              const qty = Number(it.qty || it.quantity) || 1;
-              const unit_price = Number(it.unit_price || it.unitPrice || it.price) || 0;
-              return {
-                product_id: it.product_id || it.productId || null,
-                description: it.description || '',
-                qty,
-                unit_price,
-                subtotal: qty * unit_price,
-                tax: Number(it.tax) || 0,
-                discount: Number(it.discount) || 0,
-              };
-            }),
+            create: mappedItems,
           },
         },
-        include: { items: true, customer: true, supplier: true },
+        include: {
+          items: { include: { product: true } },
+          customer: true,
+          supplier: true,
+        },
       });
+
+      if (shouldAutoPost) {
+        return this.postWithinTx(tx, companyId, invoice.id, userId);
+      }
 
       return invoice;
     });
+  }
+
+  async bulkImport(companyId: string, invoices: any[], userId?: string) {
+    const results: any[] = [];
+    for (const inv of invoices || []) {
+      const created = await this.create(companyId, inv, userId);
+      results.push(created);
+    }
+    return { count: results.length, data: results };
   }
 
   async update(companyId: string, id: string, data: any) {

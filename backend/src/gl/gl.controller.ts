@@ -13,6 +13,7 @@ import {
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PrismaService } from '../prisma/prisma.service';
 import { GlService } from './gl.service';
+import { ReconciliationService } from './reconciliation.service';
 
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @Controller('gl')
@@ -20,6 +21,7 @@ export class GlController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly glService: GlService,
+    private readonly reconciliationService: ReconciliationService,
   ) {}
 
   @Permissions('gl.view')
@@ -100,14 +102,14 @@ export class GlController {
   @Get('accounts')
   async getAccounts(@Request() req: any) {
     const companyId = req.user.company_id || req.user.companyId;
-    return this.prisma.chartOfAccount.findMany({
-      where: { company_id: companyId, status: true },
-      include: { 
-        account_type: true,
-        parent: true
-      },
-      orderBy: { account_code: 'asc' },
-    });
+    return this.glService.getAccountsWithBalances(companyId);
+  }
+
+  @Permissions('gl.view')
+  @Get('reconciliation')
+  async getReconciliation(@Request() req: any) {
+    const companyId = req.user.company_id || req.user.companyId;
+    return this.reconciliationService.runFullReconciliation(companyId);
   }
 
   @Permissions('gl.view')

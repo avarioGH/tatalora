@@ -16,7 +16,6 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/permissions.guard';
 import { Permissions } from '../auth/permissions.decorator';
 import { PrismaService } from '../prisma/prisma.service';
-import { DeliveryService } from '../crm/delivery/delivery.service';
 import { SequenceService } from '../reports/sequence.service';
 import { AuditService } from '../core/audit.service';
 
@@ -25,7 +24,6 @@ import { AuditService } from '../core/audit.service';
 export class SalesController {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly deliveryService: DeliveryService,
     private readonly sequenceService: SequenceService,
     private readonly auditService: AuditService,
   ) {}
@@ -434,29 +432,5 @@ export class SalesController {
     const companyId = req.user.company_id || req.user.companyId;
     await this.prisma.salesOrderItem.deleteMany({ where: { sales_order_id: id } });
     return this.prisma.salesOrder.deleteMany({ where: { id, company_id: companyId } });
-  }
-
-  // ----------------------------------------------------
-  // 3. DELIVERIES (Surat Jalan / Pengiriman)
-  // ----------------------------------------------------
-  @Permissions('sales.delivery.view')
-  @Get('deliveries')
-  async getDeliveries(@Request() req: any) {
-    const companyId = req.user.company_id || req.user.companyId;
-    return this.prisma.deliveryOrder.findMany({
-      where: { company_id: companyId },
-      orderBy: { delivery_date: 'desc' },
-      include: {
-        sales_order: { include: { customer: true } },
-        items: { include: { product: true } },
-      },
-    });
-  }
-
-  @Permissions('sales.delivery.create')
-  @Post('deliveries/:soId')
-  async createDelivery(@Request() req: any, @Param('soId') soId: string, @Body() data: any) {
-    const companyId = req.user.company_id || req.user.companyId;
-    return this.deliveryService.create(companyId, soId, data);
   }
 }

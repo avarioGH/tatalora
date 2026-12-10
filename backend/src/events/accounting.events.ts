@@ -9,6 +9,9 @@ export class InvoicePostedEvent {
     public readonly payload: {
       type: string;
       totalAmount: number;
+      subtotalAmount?: number;
+      taxAmount?: number;
+      userId?: string;
     },
     public readonly tx?: Prisma.TransactionClient,
   ) {}
@@ -25,6 +28,7 @@ export class PaymentProcessedEvent {
       amount: number;
       accountId: string; // CashAccount ID
       referenceType?: string;
+      userId?: string;
     },
     public readonly tx?: Prisma.TransactionClient,
   ) {}
@@ -79,6 +83,7 @@ export class InventoryValuationEvent {
         | 'SALES_RETURN_COGS_REVERSAL';
       totalValue: number;
       description?: string;
+      userId?: string;
     },
     public readonly tx?: Prisma.TransactionClient,
   ) {}

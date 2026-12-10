@@ -120,46 +120,7 @@ export class FinancialReportService {
   }
 
   async getBalanceSheet(filters: ReportFilterDto): Promise<ReportResultDto> {
-    const items = await this.prisma.journalEntryItem.findMany({
-      where: {
-        journal_entry: { company_id: filters.company_id, status: { in: ['Posted', 'Reversed'] } },
-        ...(filters.end_date
-          ? {
-              journal_entry: {
-                journal_date: { lte: new Date(filters.end_date) },
-              },
-            }
-          : {}),
-      },
-      include: { account: { include: { account_type: true } } },
-    });
-
-    let assets = 0;
-    let liabilities = 0;
-    let equity = 0;
-
-    let revenue = 0;
-    let cogs = 0;
-    let expenses = 0;
-
-    items.forEach((item) => {
-      if (!item.account) return;
-      const type = item.account.account_type.code.toUpperCase();
-      const normalBalance = item.account.account_type.normal_balance?.toUpperCase() === 'CREDIT' ? 'CREDIT' : 'DEBIT';
-      const netAmount = normalBalance === 'CREDIT' ? (item.credit - item.debit) : (item.debit - item.credit);
-
-      if (type.includes('ASSET')) assets += netAmount;
-      else if (type.includes('LIABILIT')) liabilities += netAmount;
-      else if (type.includes('EQUITY')) equity += netAmount;
-      else if (type.includes('REVENUE') || type.includes('INCOME'))
-        revenue += netAmount;
-      else if (type === 'COGS') cogs += netAmount;
-      else if (type.includes('EXPENSE')) expenses += netAmount;
-    });
-
-    // Retained Earnings from P&L is added to Equity
-    equity += (revenue - cogs - expenses);
-
+    const bs = await this.financeService.getBalanceSheetReport(filters.company_id);
 
     return {
       title: 'Balance Sheet',
@@ -168,10 +129,18 @@ export class FinancialReportService {
         { header: 'Amount', key: 'amount', type: 'currency' },
       ],
       data: [
-        { category: 'Assets', amount: assets },
-        { category: 'Liabilities', amount: liabilities },
-        { category: 'Equity (Including Retained Earnings)', amount: equity },
+        { category: 'Assets', amount: bs.totalAssets },
+        { category: 'Liabilities', amount: bs.totalLiabilities },
+        {
+          category: 'Equity (Including Current Year Earnings)',
+          amount: bs.totalEquity,
+        },
       ],
+      totals: {
+        assets: bs.totalAssets,
+        liabilities: bs.totalLiabilities,
+        equity: bs.totalEquity,
+      },
     };
   }
 }
