@@ -997,21 +997,7 @@ export class PosService {
             status: 'AWAITING_OUTGOING_CLOSURE',
           },
         });
-        if (matchedExceptionIds.length > 0) {
-        const consumed = await tx.posApprovalRequest.updateMany({
-          where: {
-            id: { in: matchedExceptionIds },
-            company_id: companyId,
-            status: 'APPROVED',
-          },
-          data: { status: 'CONSUMED' },
-        });
-        if (consumed.count !== matchedExceptionIds.length) {
-          throw new ConflictException('SESSION_EXCEPTION was already consumed.');
-        }
-      }
-
-      if (awaitingHandover) {
+        if (awaitingHandover) {
           await tx.posHandover.update({
             where: { id: awaitingHandover.id },
             data: {

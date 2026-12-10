@@ -18,26 +18,8 @@ export class AuthService {
     businessProfile: 'RETAIL' | 'FNB' = 'RETAIL',
   ) {
     try {
-      const defaultCoas = [
-        { code: '1101', name: 'Kas', type: 'Asset' },
-        { code: '1102', name: 'Bank', type: 'Asset' },
-        { code: '1103', name: 'Piutang Usaha', type: 'Asset' },
-        { code: '1104', name: 'Persediaan Barang', type: 'Asset' },
-        { code: '2101', name: 'Hutang Usaha', type: 'Liability' },
-        { code: '2102', name: 'Hutang Pajak (PPN/PBJT)', type: 'Liability' },
-        { code: '4101', name: 'Pendapatan Penjualan', type: 'Revenue' },
-        { code: '5101', name: 'Harga Pokok Penjualan', type: 'Expense' },
-      ];
-      for (const coa of defaultCoas) {
-        await this.prisma.chartOfAccount.upsert({
-          where: { company_id_code: { company_id: companyId, code: coa.code } },
-          create: { company_id: companyId, code: coa.code, name: coa.name, type: coa.type },
-          update: {},
-        });
-      }
-
       const kasCoa = await this.prisma.chartOfAccount.findFirst({
-        where: { company_id: companyId, code: '1101' },
+        where: { company_id: companyId, account_code: '1101' },
       });
       await this.prisma.cashAccount.upsert({
         where: { company_id_code: { company_id: companyId, code: 'KAS-01' } },
@@ -258,7 +240,7 @@ export class AuthService {
     });
     await this.seedDefaultCompanyAccounts(
       newCompany.id,
-      data.business_profile === 'FNB' ? 'FNB' : 'RETAIL',
+      (data as any).business_profile === 'FNB' ? 'FNB' : 'RETAIL',
     );
 
     const defaultWarehouse = await this.prisma.warehouse.create({
