@@ -591,13 +591,18 @@ export class FinanceService {
     };
   }
 
-  async getBalanceSheetReport(companyId: string) {
+  async getBalanceSheetReport(companyId: string, endDate?: Date) {
+    const journalWhere: any = {
+      company_id: companyId,
+      status: { in: ['Posted', 'Reversed'] },
+    };
+    if (endDate) {
+      journalWhere.journal_date = { lte: endDate };
+    }
+
     const items = await this.prisma.journalEntryItem.findMany({
       where: {
-        journal_entry: {
-          company_id: companyId,
-          status: { in: ['Posted', 'Reversed'] },
-        },
+        journal_entry: journalWhere,
       },
       include: { account: { include: { account_type: true } } },
     });
@@ -667,19 +672,19 @@ export class FinanceService {
       if (isAsset) {
         const bal = round(acc.debit - acc.credit);
         if (Math.abs(bal) >= 0.01) {
-          report.assets.push({ code: acc.code, name: acc.name, balance: bal, type: acc.type });
+          report.assets.push({ code: acc.code, name: acc.name, balance: bal, amount: bal, type: acc.type });
         }
         report.totalAssets += bal;
       } else if (isLiability) {
         const bal = round(acc.credit - acc.debit);
         if (Math.abs(bal) >= 0.01) {
-          report.liabilities.push({ code: acc.code, name: acc.name, balance: bal, type: acc.type });
+          report.liabilities.push({ code: acc.code, name: acc.name, balance: bal, amount: bal, type: acc.type });
         }
         report.totalLiabilities += bal;
       } else if (isEquity) {
         const bal = round(acc.credit - acc.debit);
         if (Math.abs(bal) >= 0.01) {
-          report.equity.push({ code: acc.code, name: acc.name, balance: bal, type: acc.type });
+          report.equity.push({ code: acc.code, name: acc.name, balance: bal, amount: bal, type: acc.type });
         }
         report.totalEquity += bal;
       } else {
@@ -694,6 +699,7 @@ export class FinanceService {
         code: '3-30003',
         name: 'Laba (Rugi) Tahun Berjalan',
         balance: currentYearEarnings,
+        amount: currentYearEarnings,
         type: 'Modal',
       });
       report.totalEquity += currentYearEarnings;

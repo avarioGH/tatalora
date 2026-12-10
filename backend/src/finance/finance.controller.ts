@@ -331,9 +331,13 @@ export class FinanceController {
 
   @Permissions('finance.view')
   @Get('reports/balance-sheet')
-  async getBalanceSheetReport(@Request() req) {
+  async getBalanceSheetReport(
+    @Request() req,
+    @Query('end_date') endDate?: string,
+  ) {
     const compId = req.user.company_id || req.user.companyId;
-    return this.financeService.getBalanceSheetReport(compId);
+    const e = endDate ? new Date(endDate + 'T23:59:59.999+07:00') : undefined;
+    return this.financeService.getBalanceSheetReport(compId, e);
   }
 
   @Permissions('finance.create')

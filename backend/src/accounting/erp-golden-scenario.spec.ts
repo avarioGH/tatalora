@@ -752,6 +752,10 @@ describe('Tatalora Enterprise ERP Golden Business Scenario & Accounting Reconcil
     expect(bs.totalLiabilities).toBe(3000000);   // 3,000,000 AP
     expect(bs.totalEquity).toBe(10650000);       // 10,000,000 Capital + 650,000 Net Profit
     expect(bs.isBalanced).toBe(true);
+    for (const row of [...bs.assets, ...bs.liabilities, ...bs.equity]) {
+      expect(Number.isFinite(row.amount)).toBe(true);
+      expect(row.amount).toBe(row.balance);
+    }
 
     const arAging = await glService.getARAging(companyA);
     expect(arAging.summary.totalOutstanding).toBe(300000);
