@@ -203,9 +203,10 @@ export default function UnifiedSalesPage() {
     })
   }
 
-  // Filter Helper for Orders
+  // Filter Helper for Orders (exclude POS transactions)
   const getFilteredOrders = () => {
     return orders.filter(o => {
+      if (o.source === 'POS' || (o.order_number && o.order_number.startsWith('POS/'))) return false
       const matchesSearch = 
         (o.order_number && o.order_number.toLowerCase().includes(searchTerm.toLowerCase())) ||
         (o.customer?.name && o.customer.name.toLowerCase().includes(searchTerm.toLowerCase()))
