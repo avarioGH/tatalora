@@ -322,7 +322,14 @@ export default function ChartOfAccountsPage() {
                         <Lock className="w-3.5 h-3.5 text-muted-foreground opacity-60" />
                       </TableCell>
                       <TableCell className="font-mono text-xs font-bold text-indigo-600">
-                        {acc.account_code}
+                        <button
+                          type="button"
+                          onClick={() => router.push(`/finance/gl?accountId=${acc.id}&code=${encodeURIComponent(acc.account_code)}`)}
+                          className="hover:underline cursor-pointer"
+                          title="Klik untuk melihat riwayat transaksi / mutasi akun ini"
+                        >
+                          {acc.account_code}
+                        </button>
                       </TableCell>
                       <TableCell className={`font-medium ${acc.is_header ? 'font-bold text-foreground' : acc.parent ? 'text-foreground/90 pl-8' : 'text-foreground pl-4'}`}>
                         <div className="flex items-center gap-1.5">
