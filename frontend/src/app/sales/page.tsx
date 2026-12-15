@@ -66,6 +66,7 @@ export default function UnifiedSalesPage() {
   // Payment Modal
   const [paymentModalOpen, setPaymentModalOpen] = useState(false)
   const [selectedInvoiceForPayment, setSelectedInvoiceForPayment] = useState<any | null>(null)
+  const [selectedDelivery, setSelectedDelivery] = useState<any | null>(null)
 
   // Import Modal
   const [importModalOpen, setImportModalOpen] = useState(false)
@@ -615,9 +616,29 @@ export default function UnifiedSalesPage() {
                 <TableRow key={item.id} className="hover:bg-muted/30 transition-colors">
                   <TableCell><input type="checkbox" className="rounded border-gray-300" /></TableCell>
                   <TableCell>{item.delivery_date ? new Date(item.delivery_date).toLocaleDateString('id-ID') : '-'}</TableCell>
-                  <TableCell className="font-semibold text-indigo-600">{item.delivery_number || item.id.slice(0, 8)}</TableCell>
+                  <TableCell>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedDelivery(item)}
+                      className="font-semibold text-indigo-600 hover:underline cursor-pointer text-left"
+                    >
+                      {item.delivery_number || item.id.slice(0, 8)}
+                    </button>
+                  </TableCell>
                   <TableCell className="font-medium text-foreground">{item.sales_order?.customer?.name || item.customer?.name || 'Pelanggan Umum'}</TableCell>
-                  <TableCell className="text-muted-foreground font-mono text-xs">{item.sales_order?.order_number || item.order?.order_number || '-'}</TableCell>
+                  <TableCell className="text-muted-foreground font-mono text-xs">
+                    {item.sales_order_id ? (
+                      <button
+                        type="button"
+                        onClick={() => router.push(`/sales/orders/${item.sales_order_id}`)}
+                        className="hover:underline hover:text-indigo-600 cursor-pointer"
+                      >
+                        {item.sales_order?.order_number || item.order?.order_number || '-'}
+                      </button>
+                    ) : (
+                      item.sales_order?.order_number || item.order?.order_number || '-'
+                    )}
+                  </TableCell>
                   <TableCell>
                     {isDone ? (
                       <Badge className="bg-emerald-500/10 text-emerald-700 border-0 font-medium px-2.5 py-0.5">DONE</Badge>
@@ -965,6 +986,64 @@ export default function UnifiedSalesPage() {
         </div>
 
       </div>
+
+      {/* Modal Detail Surat Jalan (Delivery Order) */}
+      <Dialog open={!!selectedDelivery} onOpenChange={(open) => !open && setSelectedDelivery(null)}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Truck className="w-5 h-5 text-indigo-600" />
+              Detail Surat Jalan: {selectedDelivery?.delivery_number || selectedDelivery?.id?.slice(0, 8)}
+            </DialogTitle>
+            <DialogDescription>
+              Pelanggan: {selectedDelivery?.sales_order?.customer?.name || selectedDelivery?.customer?.name || 'Pelanggan Umum'} |
+              Tanggal: {selectedDelivery?.delivery_date ? new Date(selectedDelivery.delivery_date).toLocaleDateString('id-ID') : '-'}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="flex items-center justify-between text-sm border-b pb-2">
+              <span className="text-muted-foreground">No. Pesanan (SO): <strong className="text-foreground font-mono">{selectedDelivery?.sales_order?.order_number || '-'}</strong></span>
+              <Badge variant="outline">{selectedDelivery?.status || 'DRAFT'}</Badge>
+            </div>
+            <div className="max-h-64 overflow-y-auto border rounded-md">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Produk</TableHead>
+                    <TableHead className="text-right">Qty Dikirim</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(selectedDelivery?.items || selectedDelivery?.delivery_items || []).length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={2} className="text-center text-muted-foreground py-4">Tidak ada rincian item.</TableCell>
+                    </TableRow>
+                  ) : (
+                    (selectedDelivery?.items || selectedDelivery?.delivery_items || []).map((it: any, idx: number) => (
+                      <TableRow key={it.id || idx}>
+                        <TableCell className="font-medium">{it.product?.name || it.product_name || 'Produk'}</TableCell>
+                        <TableCell className="text-right font-mono">{it.quantity || it.qty || 0}</TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="outline" onClick={() => setSelectedDelivery(null)}>Tutup</Button>
+              {(selectedDelivery?.status === 'DONE' || selectedDelivery?.status === 'DELIVERED') && (
+                <Button onClick={() => {
+                  const d = selectedDelivery;
+                  setSelectedDelivery(null);
+                  handleCreateInvoiceFromDelivery(d);
+                }}>
+                  <Receipt className="w-4 h-4 mr-1.5" /> Buat Penagihan
+                </Button>
+              )}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
     </div>
   )
