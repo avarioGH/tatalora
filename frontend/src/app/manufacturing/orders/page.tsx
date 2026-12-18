@@ -4,6 +4,7 @@ import { api } from '@/lib/api'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { TableSkeleton } from '@/components/ui/page-skeleton'
 import { Input } from '@/components/ui/input'
 import { Loader2, Plus, Search, ChevronLeft, Factory, CheckCircle2, Play, AlertCircle, XCircle } from 'lucide-react'
 import Link from 'next/link'
@@ -173,7 +174,7 @@ export default function MOPage() {
  </div>
  </CardHeader>
  <CardContent className="p-0">
- {loading ? <div className="flex p-12 justify-center"><Loader2 className="animate-spin w-8 h-8 text-muted-foreground" /></div> : (
+ {loading ? <TableSkeleton rows={6} cols={5} /> : (
  <div className="overflow-x-auto">
  <table className="min-w-[600px] md:min-w-full w-full text-sm">
  <thead className="bg-muted border-y border-border">

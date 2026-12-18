@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge"
 import { 
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow 
 } from "@/components/ui/table"
+import { TableSkeleton } from "@/components/ui/page-skeleton"
 import { 
   Search, ChevronDown, Download, CheckCircle2, X, Eye, Edit, Trash2, MoreHorizontal, Upload, FileSpreadsheet, Loader2, Truck, Receipt, Undo2
 } from "lucide-react"
@@ -367,7 +368,7 @@ export default function UnifiedSalesPage() {
   }
 
   const renderTabContent = () => {
-    if (loading) return <div className="p-8 text-center text-muted-foreground flex items-center justify-center gap-2"><Loader2 className="w-5 h-5 animate-spin" /> Memuat data dari database...</div>
+    if (loading) return <TableSkeleton rows={8} cols={6} />
 
     if (activeTab === "Penagihan") {
       const filtered = getFilteredInvoices()

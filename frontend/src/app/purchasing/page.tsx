@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge"
 import { 
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow 
 } from "@/components/ui/table"
+import { TableSkeleton } from "@/components/ui/page-skeleton"
 import { 
   Search, ChevronDown, Download, CheckCircle2, Eye, Edit, Trash2, MoreHorizontal, Plus, Loader2, Upload, FileSpreadsheet,
   FileText, ShoppingCart, Truck, Receipt
@@ -590,9 +591,7 @@ export default function PurchasesMainPage() {
         {/* Data Table */}
         <div className="overflow-x-auto">
           {loading ? (
-            <div className="p-12 text-center text-muted-foreground flex items-center justify-center gap-2">
-              <Loader2 className="w-5 h-5 animate-spin" /> Memuat data pembelian dari database...
-            </div>
+            <TableSkeleton rows={8} cols={6} />
           ) : activeWorkflowTab === "Pesanan" ? (
             <Table>
               <TableHeader>

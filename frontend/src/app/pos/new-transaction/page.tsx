@@ -17,6 +17,8 @@ import {
   Clock, PauseCircle, Wallet, RotateCcw, Settings
 } from "lucide-react"
 import { InventoryAPI, PosAPI, api } from "@/lib/api"
+import { BlurImage } from "@/components/ui/blur-image"
+import { PosProductGridSkeleton } from "@/components/ui/page-skeleton"
 
 type CartItem = {
   id: string
@@ -367,13 +369,19 @@ export default function PosNewTransactionPage() {
             </div>
           )}
 
-          {isGridLayout ? (
+          {loading ? (
+            <PosProductGridSkeleton cards={10} />
+          ) : isGridLayout ? (
             <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3 pb-20">
               {filteredProducts.map(p => (
                 <Card key={p.id} className="cursor-pointer border-border bg-card hover:border-indigo-500 hover:shadow-md transition-all group overflow-hidden" onClick={() => addToCart(p)}>
-                  <div className="h-28 bg-indigo-50/50 flex items-center justify-center text-4xl group-hover:scale-105 transition-transform duration-300">
-                    {p.img}
-                  </div>
+                  <BlurImage
+                    src={p.image_url}
+                    alt={p.name}
+                    wrapperClassName="h-28 w-full bg-indigo-50/50"
+                    className="object-cover group-hover:scale-105"
+                    fallback={<span className="text-4xl">📦</span>}
+                  />
                   <CardContent className="p-3">
                     <h3 className="font-semibold text-sm text-foreground line-clamp-2 leading-tight">{p.name}</h3>
                     <div className="flex flex-col mt-2">
@@ -393,13 +401,13 @@ export default function PosNewTransactionPage() {
             <div className="flex flex-col gap-2 pb-20">
               {filteredProducts.map(p => (
                 <Card key={p.id} className="cursor-pointer border-border bg-card hover:border-indigo-500 hover:shadow-md transition-all flex items-center p-3" onClick={() => addToCart(p)}>
-                  <div className="w-12 h-12 bg-muted/30 rounded-md flex items-center justify-center text-xl mr-4 shrink-0 overflow-hidden">
-                    {p.image_url ? (
-                      <img src={p.image_url} alt={p.name} className="w-full h-full object-cover" />
-                    ) : (
-                      <span>📦</span>
-                    )}
-                  </div>
+                  <BlurImage
+                    src={p.image_url}
+                    alt={p.name}
+                    wrapperClassName="w-12 h-12 rounded-md mr-4"
+                    className="object-cover"
+                    fallback={<span className="text-xl">📦</span>}
+                  />
                   <div className="flex-1">
                     <h3 className="font-semibold text-sm text-foreground">{p.name}</h3>
                     <div className="flex items-center gap-3 text-[11px] text-muted-foreground">

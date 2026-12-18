@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge"
 import { 
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow 
 } from "@/components/ui/table"
+import { TableSkeleton } from "@/components/ui/page-skeleton"
 import { 
   Search, Plus, Download, Upload, FileSpreadsheet, Loader2, BookOpen, RefreshCw, ChevronDown, Check, Lock, ArrowUpRight
 } from "lucide-react"
@@ -290,9 +291,7 @@ export default function ChartOfAccountsPage() {
         {/* Chart of Accounts Table (Exact Mekari Jurnal Columns) */}
         <div className="overflow-x-auto">
           {loading ? (
-            <div className="p-12 text-center text-muted-foreground flex items-center justify-center gap-2">
-              <Loader2 className="w-5 h-5 animate-spin" /> Memuat daftar akun dari database...
-            </div>
+            <TableSkeleton rows={10} cols={5} />
           ) : (
             <Table>
               <TableHeader>

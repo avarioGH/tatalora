@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation"
 import Link from "next/link"
 import { useState, useEffect } from "react"
+import { BlurImage } from "@/components/ui/blur-image"
 import {
  Sidebar,
  SidebarContent,
@@ -112,7 +113,7 @@ export function SaasSidebar() {
  return (
    <Sidebar className="border-r border-sidebar-border bg-sidebar h-full">
      <SidebarHeader className="p-4 flex flex-row items-center gap-3 border-b border-sidebar-border/50">
-       <img src="/logo.png" alt="TATALORA" className="h-8 w-8 rounded-lg object-contain shadow-xs" />
+       <BlurImage src="/logo.png" alt="TATALORA" wrapperClassName="h-8 w-8 rounded-lg bg-transparent" className="object-contain shadow-xs" loading="eager" />
        <span className="font-bold text-lg tracking-tight text-sidebar-foreground">TATALORA</span>
      </SidebarHeader>
      

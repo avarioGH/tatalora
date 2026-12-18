@@ -3,9 +3,10 @@ import { useState, useEffect } from 'react'
 import { PurchasingAPI } from '@/lib/api'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Loader2, ShoppingCart, Package, FileText, TrendingUp, AlertCircle, ExternalLink } from 'lucide-react'
+import { ShoppingCart, Package, FileText, TrendingUp, AlertCircle, ExternalLink } from 'lucide-react'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts'
 import { useRouter } from 'next/navigation'
+import { DashboardSkeleton } from '@/components/ui/page-skeleton'
 
 function MetricCard({ title, value, sub, color, icon: Icon, onClick }: { title: string, value: string, sub?: string, color?: string, icon?: any, onClick?: () => void }) {
  return (
@@ -31,18 +32,22 @@ export default function PurchasingOverviewPage() {
  const [loading, setLoading] = useState(true)
  const [error, setError] = useState(false)
 
- useEffect(() => {
+ const fetchAnalytics = () => {
+ setLoading(true)
+ setError(false)
  PurchasingAPI.getAnalytics()
  .then((res: any) => setData(res))
  .catch(() => setError(true))
  .finally(() => setLoading(false))
+ }
+
+ useEffect(() => {
+ fetchAnalytics()
  }, [])
 
  const fmt = (n: number) => `Rp ${Number(n || 0).toLocaleString('id-ID')}`
 
- if (loading) return (
- <div className="flex items-center justify-center h-64"><Loader2 className="animate-spin w-8 h-8 text-muted-foreground" /></div>
- )
+ if (loading) return <DashboardSkeleton />
 
  if (error || !data) return (
  <div className="space-y-6">
@@ -57,7 +62,7 @@ export default function PurchasingOverviewPage() {
  <p className="font-medium">Failed to load analytics data</p>
  <p className="text-sm text-muted-foreground">The backend analytics endpoint may be temporarily unavailable.</p>
  </div>
- <Button variant="outline" size="sm" className="ml-auto" onClick={() => window.location.reload()}>Retry</Button>
+ <Button variant="outline" size="sm" className="ml-auto" onClick={() => fetchAnalytics()}>Retry</Button>
  </CardContent>
  </Card>
  <div className="grid grid-cols-1 md:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">

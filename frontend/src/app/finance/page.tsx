@@ -14,6 +14,7 @@ import {
 } from"recharts"
 import { api, FinanceAPI } from"@/lib/api"
 import Link from"next/link"
+import { DashboardSkeleton } from "@/components/ui/page-skeleton"
 
 export default function FinanceDashboard() {
  const [loading, setLoading] = useState(true)
@@ -21,18 +22,15 @@ export default function FinanceDashboard() {
  const [summary, setSummary] = useState<any>(null)
  const [transactions, setTransactions] = useState<any[]>([])
 
- useEffect(() => {
- async function fetchData() {
+ const fetchData = async () => {
  try {
  setLoading(true)
  setIsError(false)
- 
- // Fetch Summary
- const summaryRes = await FinanceAPI.getSummary()
+ const [summaryRes, txRes] = await Promise.all([
+ FinanceAPI.getSummary(),
+ FinanceAPI.getTransactions()
+ ])
  setSummary(summaryRes.data)
- 
- // Fetch Transactions
- const txRes = await FinanceAPI.getTransactions()
  setTransactions(txRes.data)
  } catch (error) {
  console.error("Database connection failed:", error)
@@ -41,6 +39,8 @@ export default function FinanceDashboard() {
  setLoading(false)
  }
  }
+
+ useEffect(() => {
  fetchData()
  }, [])
 
@@ -89,12 +89,7 @@ export default function FinanceDashboard() {
  }
 
  if (loading) {
- return (
- <div className="flex flex-col items-center justify-center min-h-[60vh] space-y-4 animate-pulse">
- <RefreshCcw className="w-8 h-8 text-primary animate-spin" />
- <p className="text-muted-foreground font-medium text-sm">Menghubungkan ke Database Keuangan...</p>
- </div>
- )
+ return <DashboardSkeleton />
  }
 
  if (isError) {
@@ -108,7 +103,7 @@ export default function FinanceDashboard() {
  Gagal mengambil data keuangan real. Pastikan backend Anda aktif.
  </p>
  <button 
- onClick={() => window.location.reload()}
+ onClick={() => fetchData()}
  className="bg-primary text-primary-foreground px-5 py-2 rounded-md font-medium hover:bg-primary/90 transition-colors flex items-center gap-2 text-sm shadow-sm"
  >
  <RefreshCcw className="w-4 h-4" /> Coba Lagi

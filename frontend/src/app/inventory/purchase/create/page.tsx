@@ -186,7 +186,6 @@ export default function CreatePurchasePage() {
       } else {
         router.push("/inventory/purchase")
       }
-      router.refresh()
     } catch (err: any) {
       setError((err.response?.data?.error?.message || err.response?.data?.message) || "Failed to create purchase")
       setLoading(false)

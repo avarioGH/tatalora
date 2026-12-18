@@ -148,7 +148,7 @@ export function AppHeader() {
     setActiveWarehouse(wh)
     localStorage.setItem("active_warehouse", JSON.stringify(wh))
     window.dispatchEvent(new Event("warehouse_changed"))
-    window.location.reload()
+    router.refresh()
   }
 
   const navigateTo = (url: string) => {

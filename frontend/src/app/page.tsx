@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react"
 import Link from "next/link"
+import { BlurImage } from "@/components/ui/blur-image"
 import { 
   ShoppingCart, Box, TrendingUp, MonitorSmartphone, 
   Truck, Users, UserCheck, BarChart3, Wallet, Settings,
@@ -192,7 +193,7 @@ export default function HomeLauncher() {
       
       <div className="text-center mb-6 max-w-2xl mx-auto flex flex-col items-center">
         <div className="flex items-center gap-3 mb-2">
-          <img src="/logo.png" alt="TATALORA" className="w-10 h-10 object-contain drop-shadow-sm" />
+          <BlurImage src="/logo.png" alt="TATALORA" wrapperClassName="w-10 h-10 rounded-lg bg-transparent" className="object-contain drop-shadow-sm" loading="eager" />
           <h1 className="text-3xl sm:text-4xl font-extrabold text-foreground tracking-tight">
             TATALORA Workspace
           </h1>
